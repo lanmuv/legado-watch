@@ -12,6 +12,7 @@ import android.text.TextPaint
 import androidx.core.os.postDelayed
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.EventBus
+import io.legado.app.constant.PageAnim
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.help.book.BookContent
@@ -28,6 +29,7 @@ import io.legado.app.utils.isPad
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.spToPx
 import io.legado.app.utils.textHeight
+import io.legado.app.watch.WatchMode
 import kotlinx.coroutines.CoroutineScope
 import splitties.init.appCtx
 import androidx.core.net.toUri
@@ -85,6 +87,11 @@ object ChapterProvider {
 
     @JvmStatic
     var visibleBottom = 0
+        private set
+
+    /** 圆屏手表按弦长排版时非空；手机版、滚动翻页时为 null（滚动时行的高度不固定，不能按弦长算） */
+    @JvmStatic
+    var roundGeometry: RoundPageGeometry? = null
         private set
 
     @JvmStatic
@@ -190,6 +197,12 @@ object ChapterProvider {
         chapterSize: Int,
     ): TextChapter {
 
+        // 圆屏的边距取决于翻页方式，而翻页方式可以按书设置：换书后先校正
+        if (WatchMode.isRound(viewWidth, viewHeight) &&
+            (roundGeometry == null) != (ReadBook.pageAnim() == PageAnim.scrollPageAnim)
+        ) {
+            upLayout()
+        }
         val textChapter = TextChapter(
             bookChapter,
             bookChapter.index, displayTitle,
@@ -547,6 +560,7 @@ object ChapterProvider {
             AppLog.put("边距设置过大，请重新设置", toast = true)
             setFallbackLayout()
         }
+        upRoundLayout()
 
         visibleRect.set( //留余，让溢出时也显示
             paddingLeft.toFloat() - 10,
@@ -555,6 +569,49 @@ object ChapterProvider {
             visibleBottom.toFloat() + 10f.dpToPx() //下划线最远10dp
         )
 
+    }
+
+    /**
+     * 圆屏手表的正文区域：左右只留安全边距，每行再按弦长收窄；上下让出弦太短的部分。
+     */
+    private fun upRoundLayout() {
+        roundGeometry = null
+        if (doublePage || !WatchMode.isRound(viewWidth, viewHeight)) return
+        val edge = 5.dpToPx()
+        if (ReadBook.pageAnim() == PageAnim.scrollPageAnim) {
+            // 滚动翻页：取中间区域都放得下的统一宽度，首尾两三行的边角会随滚动进出圆外；
+            // 上下留出时间和页码的位置
+            paddingLeft = viewWidth / 10
+            paddingRight = paddingLeft
+            paddingTop = RoundPageGeometry.verticalPadding(viewWidth, edge)
+            paddingBottom = paddingTop
+        } else {
+            paddingLeft = edge
+            paddingRight = edge
+            paddingTop = RoundPageGeometry.verticalPadding(viewWidth, edge)
+            // 放不下一整行的余量平分到上下，正文整体居中
+            val available = viewHeight - 2 * paddingTop
+            val step = contentPaintTextHeight * lineSpacingExtra
+            if (step > 0 && contentPaintTextHeight in 1f..available.toFloat()) {
+                val lines = ((available - contentPaintTextHeight) / step).toInt()
+                paddingTop += ((available - contentPaintTextHeight - lines * step) / 2).toInt()
+            }
+            paddingBottom = paddingTop
+        }
+        visibleWidth = viewWidth - paddingLeft - paddingRight
+        visibleHeight = viewHeight - paddingTop - paddingBottom
+        visibleRight = viewWidth - paddingRight
+        visibleBottom = paddingTop + visibleHeight
+        if (ReadBook.pageAnim() != PageAnim.scrollPageAnim) {
+            roundGeometry = RoundPageGeometry(
+                viewSize = viewWidth,
+                edge = edge,
+                paddingLeft = paddingLeft,
+                paddingTop = paddingTop,
+                visibleWidth = visibleWidth,
+                visibleHeight = visibleHeight,
+            )
+        }
     }
 
     private fun setFallbackLayout() {

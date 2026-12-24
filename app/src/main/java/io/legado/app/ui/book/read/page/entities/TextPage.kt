@@ -103,6 +103,8 @@ data class TextPage(
      */
     fun upLinesPosition() {
         if (!ReadBookConfig.textBottomJustify) return
+        // 圆屏每行宽度跟高度绑定，排好后不能再上下挪
+        if (ChapterProvider.roundGeometry != null) return
         if (textLines.size <= 1) return
         if (leftLineSize == 0) {
             leftLineSize = lineSize
@@ -152,7 +154,10 @@ data class TextPage(
         if (textLines.isEmpty()) isMsgPage = true
         if (isMsgPage && ChapterProvider.viewWidth > 0) {
             textLines.clear()
-            val visibleWidth = ChapterProvider.visibleRight - ChapterProvider.paddingLeft
+            val fullWidth = ChapterProvider.visibleRight - ChapterProvider.paddingLeft
+            // 圆屏的提示文字居中且多行，收窄到四分之三，首尾行不出圆
+            val visibleWidth =
+                if (ChapterProvider.roundGeometry != null) fullWidth * 3 / 4 else fullWidth
             val paint = ChapterProvider.contentPaint
             val layout = StaticLayout(
                 text,
@@ -173,7 +178,7 @@ data class TextPage(
                     ChapterProvider.paddingTop + y + layout.getLineBaseline(lineIndex)
                 textLine.lineBottom =
                     ChapterProvider.paddingTop + y + layout.getLineBottom(lineIndex)
-                var x = ChapterProvider.paddingLeft +
+                var x = ChapterProvider.paddingLeft + (fullWidth - visibleWidth) / 2 +
                     (visibleWidth - layout.getLineMax(lineIndex)) / 2
                 textLine.text =
                     text.substring(layout.getLineStart(lineIndex), layout.getLineEnd(lineIndex))

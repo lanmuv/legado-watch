@@ -1,3 +1,9 @@
+> **这是 [Legado Max](https://github.com/Suml-1/Legado_Max) 的圆屏手表版「腕上阅读」。**
+> 正文按圆弧逐行排版，支持表冠翻页，常用页面为 466×466 圆屏重做。
+> 下载：[latest.apk](https://mumu.cn-nb2.rains3.com/legado-watch/latest.apk) ｜ 说明：[WATCH.md](WATCH.md) ｜ 改动都在 `watch` 分支
+>
+> 以下是原项目的说明。手表版的问题请不要反馈给原作者。
+
 # 阅读 Max · Legado Max
 
 <div align="center">

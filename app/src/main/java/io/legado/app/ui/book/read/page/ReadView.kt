@@ -15,6 +15,7 @@ import android.view.WindowInsets
 import android.widget.FrameLayout
 import androidx.core.graphics.withClip
 import androidx.core.graphics.withTranslation
+import io.legado.app.watch.WatchMode
 import kotlin.math.max
 import kotlin.math.min
 import io.legado.app.R
@@ -619,7 +620,9 @@ class ReadView(context: Context, attrs: AttributeSet) :
         when (action) {
             0 -> {
                 pageDelegate?.dismissSnackBar()
-                if (!AppConfig.readAloudFloatingUi &&
+                // 手表版的阅读菜单自带朗读控制，不单独弹朗读面板
+                if (!WatchMode.enabled &&
+                    !AppConfig.readAloudFloatingUi &&
                     BaseReadAloudService.isActiveBook(ReadBook.book?.bookUrl)
                 ) {
                     callBack.showReadAloudDialog()

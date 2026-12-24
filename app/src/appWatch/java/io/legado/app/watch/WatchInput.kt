@@ -1,0 +1,417 @@
+package io.legado.app.watch
+
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.drawable.GradientDrawable
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.ColorUtils
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.rounded.Abc
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Keyboard
+import io.legado.app.utils.toastOnUi
+import kotlinx.coroutines.delay
+import kotlin.math.sqrt
+
+data class TextRequest(
+    val title: String,
+    val initial: String = "",
+    /** 默认打开内置英文键盘（输入网址用） */
+    val ascii: Boolean = false,
+    val hint: String = "",
+    val onDone: (String) -> Unit,
+)
+
+fun Overlays.input(req: TextRequest) = push { close -> TextInputScreen(req, close) }
+
+private fun clipboardText(ctx: Context): String {
+    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val clip = cm.primaryClip ?: return ""
+    return (0 until clip.itemCount).joinToString("") { clip.getItemAt(it).coerceToText(ctx)?.toString().orEmpty() }
+}
+
+@Composable
+fun TextInputScreen(req: TextRequest, close: () -> Unit) {
+    var value by remember { mutableStateOf(TextFieldValue(req.initial, TextRange(req.initial.length))) }
+    var ascii by remember { mutableStateOf(req.ascii) }
+    val ctx = LocalContext.current
+
+    /** 在光标处插入（系统输入法和内置键盘共用） */
+    fun insert(s: String) {
+        val t = value.text
+        val start = value.selection.min.coerceIn(0, t.length)
+        val end = value.selection.max.coerceIn(0, t.length)
+        val nt = t.substring(0, start) + s + t.substring(end)
+        value = TextFieldValue(nt, TextRange(start + s.length))
+    }
+
+    fun backspace() {
+        val t = value.text
+        val start = value.selection.min.coerceIn(0, t.length)
+        val end = value.selection.max.coerceIn(0, t.length)
+        value = when {
+            start != end -> TextFieldValue(t.substring(0, start) + t.substring(end), TextRange(start))
+            start > 0 -> TextFieldValue(t.substring(0, start - 1) + t.substring(start), TextRange(start - 1))
+            else -> value
+        }
+    }
+
+    fun paste() {
+        val clip = clipboardText(ctx).trim()
+        if (clip.isEmpty()) ctx.toastOnUi("剪贴板是空的") else insert(clip)
+    }
+
+    fun submit() {
+        req.onDone(value.text)
+        close()
+    }
+
+    if (ascii) {
+        AsciiLayout(
+            req = req,
+            text = value.text,
+            onKey = ::insert,
+            onDelete = ::backspace,
+            onClear = { value = TextFieldValue("") },
+            onPaste = ::paste,
+            onSystemKeyboard = { ascii = false },
+            onCancel = close,
+            onDone = ::submit,
+        )
+    } else {
+        ImeLayout(
+            req = req,
+            value = value,
+            onValue = { value = it },
+            onPaste = ::paste,
+            onAscii = { ascii = true },
+            onCancel = close,
+            onDone = ::submit,
+        )
+    }
+}
+
+/** 系统输入法模式：输入框和按钮都放在圆屏中部，避开四角 */
+@Composable
+private fun ImeLayout(
+    req: TextRequest,
+    value: TextFieldValue,
+    onValue: (TextFieldValue) -> Unit,
+    onPaste: () -> Unit,
+    onAscii: () -> Unit,
+    onCancel: () -> Unit,
+    onDone: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 22.dp, vertical = 30.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(req.title, fontSize = 12.sp, color = WColors.accent, maxLines = 1)
+        Spacer(Modifier.height(6.dp))
+        ImeField(
+            value = value,
+            onValue = onValue,
+            hint = req.hint,
+            accent = WColors.accent.toArgb(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp, max = 110.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF1F2328))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundButton(Icons.Rounded.Close, "取消", size = 34.dp, onClick = onCancel)
+            RoundButton(Icons.Rounded.ContentPaste, "粘贴", size = 34.dp, onClick = onPaste)
+            RoundButton(Icons.Rounded.Abc, "英文键盘", size = 34.dp, onClick = onAscii)
+        }
+        Spacer(Modifier.height(8.dp))
+        RoundButton(Icons.Rounded.Check, "确定", size = 40.dp, filled = true, onClick = onDone)
+    }
+}
+
+/** 能把「仅移动光标」也报出来的 EditText（TextWatcher 只管文字变化） */
+private class ImeEditText(ctx: Context) : EditText(ctx) {
+    // 父类构造期间就会回调 onSelectionChanged，此时字段还没初始化，所以用可空类型
+    var onSelection: (() -> Unit)? = null
+
+    override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+        super.onSelectionChanged(selStart, selEnd)
+        onSelection?.invoke()
+    }
+}
+
+/**
+ * 系统输入法输入框：用原生 EditText 而不是 Compose BasicTextField。
+ * 部分手表输入法删字发的是 DEL 按键事件，BasicTextField 处理按键删字后不把新文本 / 光标回报给输入法，
+ * 输入法自己的预览一直显示删之前的内容；EditText 与输入法的交互和其他应用一致。
+ */
+@Composable
+private fun ImeField(
+    value: TextFieldValue,
+    onValue: (TextFieldValue) -> Unit,
+    hint: String,
+    accent: Int,
+    modifier: Modifier,
+) {
+    val currentOnValue by rememberUpdatedState(onValue)
+    val density = LocalDensity.current
+    var view by remember { mutableStateOf<ImeEditText?>(null) }
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            ImeEditText(ctx).apply {
+                background = null
+                setPadding(0, 0, 0, 0)
+                gravity = Gravity.TOP or Gravity.START
+                setTextColor(android.graphics.Color.WHITE)
+                setHintTextColor(WColors.faint.toArgb())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                this.hint = hint
+                highlightColor = ColorUtils.setAlphaComponent(accent, 0x66)
+                textCursorDrawable = GradientDrawable().apply {
+                    setColor(accent)
+                    setSize(with(density) { 2.dp.roundToPx() }, 0)
+                }
+                // 多行排版，但告诉输入法的类型不带 MULTI_LINE，输入法才显示「完成」键而不是换行
+                isSingleLine = false
+                setRawInputType(InputType.TYPE_CLASS_TEXT)
+                imeOptions = EditorInfo.IME_ACTION_DONE
+                setText(value.text)
+                setSelection(value.selection.min.coerceIn(0, length()), value.selection.max.coerceIn(0, length()))
+                fun report() = currentOnValue(TextFieldValue(text.toString(), TextRange(selectionStart.coerceAtLeast(0), selectionEnd.coerceAtLeast(0))))
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                    override fun afterTextChanged(s: Editable?) = report()
+                })
+                onSelection = ::report
+                // 输入法「完成」：收起键盘，回到本页再点确定
+                setOnEditorActionListener { v, actionId, _ ->
+                    if (actionId == EditorInfo.IME_ACTION_DONE) {
+                        ctx.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(v.windowToken, 0)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                view = this
+            }
+        },
+        update = { et ->
+            // 粘贴 / 语音输入等从外部改了内容时同步进来；内容相同则不动，避免打断输入法的组字
+            if (et.text.toString() != value.text) {
+                et.setText(value.text)
+            }
+            val s = value.selection.min.coerceIn(0, et.length())
+            val e = value.selection.max.coerceIn(0, et.length())
+            if (et.selectionStart != s || et.selectionEnd != e) et.setSelection(s, e)
+        },
+    )
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) {
+        delay(250)
+        view?.let { et ->
+            et.requestFocus()
+            ctx.getSystemService(InputMethodManager::class.java)?.showSoftInput(et, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            view?.let { et -> ctx.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(et.windowToken, 0) }
+        }
+    }
+}
+
+/** 一行按键：label 为显示文字，weight 为相对宽度 */
+private class K(val label: String, val weight: Float = 1f, val icon: ImageVector? = null, val dark: Boolean = false, val long: (() -> Unit)? = null, val tap: () -> Unit)
+
+/**
+ * 内置英文键盘（全屏）。圆屏每一行可用宽度不同：按该行中心离圆心的距离算出弦长，
+ * 行宽 = 弦长 × 0.9，所以不会被圆角挡住；所有行等高。
+ */
+@Composable
+private fun AsciiLayout(
+    req: TextRequest,
+    text: String,
+    onKey: (String) -> Unit,
+    onDelete: () -> Unit,
+    onClear: () -> Unit,
+    onPaste: () -> Unit,
+    onSystemKeyboard: () -> Unit,
+    onCancel: () -> Unit,
+    onDone: () -> Unit,
+) {
+    var page by remember { mutableStateOf(0) } // 0 小写 1 大写 2 符号
+    fun chars(s: String) = s.map { c -> K(c.toString()) { onKey(c.toString()) } }
+    val letters = when (page) {
+        2 -> listOf("1234567890", "!@#$%^&*()", "~`=+[]{}|\\", ";:'\",<>?")
+        1 -> listOf("1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM")
+        else -> listOf("1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm")
+    }
+    val rows: List<List<K>> = listOf(
+        chars(letters[0]),
+        chars(letters[1]),
+        chars(letters[2]),
+        listOf(K(if (page == 1) "⇩" else "⇧", 1.4f, dark = true) { page = if (page == 1) 0 else 1 }) +
+            chars(letters[3]) +
+            listOf(K("⌫", 1.4f, icon = Icons.AutoMirrored.Rounded.Backspace, dark = true, long = onClear, tap = onDelete)),
+        listOf(K(if (page == 2) "abc" else "#+=", 1.5f, dark = true) { page = if (page == 2) 0 else 2 }) +
+            chars("-_./:") + listOf(K("空格", 2f, dark = true) { onKey(" ") }),
+        listOf(
+            K("取消", 1f, icon = Icons.Rounded.Close, dark = true, tap = onCancel),
+            K("粘贴", 1f, icon = Icons.Rounded.ContentPaste, dark = true, tap = onPaste),
+            K("系统键盘", 1f, icon = Icons.Rounded.Keyboard, dark = true, tap = onSystemKeyboard),
+            K("确定", 1.3f, icon = Icons.Rounded.Check, tap = onDone),
+        ),
+    )
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val d = minOf(maxWidth, maxHeight)
+        val r = d / 2
+        val fieldTop = d * 0.11f
+        val fieldH = d * 0.15f
+        val rowsTop = d * 0.28f
+        val rowH = d * 0.103f
+        /** y 处（离顶部）的可用行宽 */
+        fun chordAt(y: Dp): Dp {
+            val dy = (y - r).value
+            val half = sqrt((r.value * r.value - dy * dy).coerceAtLeast(0f))
+            return (half * 2 * 0.9f).dp
+        }
+
+        // 输入框
+        val fieldW = chordAt(fieldTop)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = fieldTop),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                Modifier
+                    .width(fieldW)
+                    .height(fieldH)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF1F2328))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .verticalScroll(rememberScrollState(Int.MAX_VALUE)),
+            ) {
+                Text(
+                    when {
+                        text.isNotEmpty() -> "$text▏"
+                        req.hint.isNotEmpty() -> req.hint
+                        else -> req.title
+                    },
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = if (text.isEmpty()) WColors.faint else Color.White,
+                )
+            }
+        }
+
+        // 键盘行
+        rows.forEachIndexed { i, keys ->
+            val top = rowsTop + rowH * i
+            // 取该行离圆心更远的那条边计算弦长，保证整行都在圆内
+            val edge = if (top + rowH / 2 > r) top + rowH else top
+            val w = chordAt(edge)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = top)
+                    .height(rowH),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Row(Modifier.width(w).fillMaxHeight().padding(vertical = 1.5.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    keys.forEach { k -> KeyCell(k, Modifier.weight(k.weight), accent = WColors.accent) }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun KeyCell(k: K, modifier: Modifier, accent: Color) {
+    val primary = k.label == "确定"
+    Box(
+        modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(6.dp))
+            .background(
+                when {
+                    primary -> accent
+                    k.dark -> Color(0xFF2E333A)
+                    else -> Color(0xFF1F2328)
+                },
+            )
+            .combinedClickable(onClick = k.tap, onLongClick = k.long),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (k.icon != null) {
+            Icon(k.icon, k.label, Modifier.size(14.dp), tint = if (primary) Color.Black else Color.White)
+        } else {
+            Text(k.label, fontSize = if (k.label.length > 1) 10.sp else 13.sp, color = Color.White, maxLines = 1)
+        }
+    }
+}

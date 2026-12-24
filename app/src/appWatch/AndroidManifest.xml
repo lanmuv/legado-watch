@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-feature
+        android:name="android.hardware.type.watch"
+        android:required="false" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <application>
+        <!-- 不依赖手机端配套应用 -->
+        <meta-data
+            android:name="com.google.android.wearable.standalone"
+            android:value="true" />
+
+        <!-- 桌面入口换成手表界面；手机版界面仍可从「更多」里打开 -->
+        <activity
+            android:name=".ui.welcome.WelcomeActivity"
+            android:exported="false"
+            tools:replace="android:exported">
+            <intent-filter tools:node="removeAll" />
+        </activity>
+        <activity
+            android:name=".watch.WatchActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboard|keyboardHidden|density|fontScale|locale"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@style/WatchTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 先于 Application.onCreate 执行：写入手表默认设置、注册界面 -->
+        <provider
+            android:name=".watch.WatchInitProvider"
+            android:authorities="${applicationId}.watchInit"
+            android:exported="false"
+            android:initOrder="200" />
+    </application>
+</manifest>

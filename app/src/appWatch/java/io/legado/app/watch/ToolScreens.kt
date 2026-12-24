@@ -1,0 +1,452 @@
+package io.legado.app.watch
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.view.WindowManager
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Source
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.wear.compose.foundation.lazy.items
+import io.legado.app.BuildConfig
+import io.legado.app.constant.AppPattern
+import io.legado.app.constant.PreferKey
+import io.legado.app.data.appDb
+import io.legado.app.model.localBook.LocalBook
+import io.legado.app.service.WebService
+import io.legado.app.ui.association.ImportBookSourceViewModel
+import io.legado.app.ui.config.ConfigActivity
+import io.legado.app.ui.config.ConfigTag
+import io.legado.app.ui.login.SourceLoginActivity
+import io.legado.app.ui.main.MainActivity
+import io.legado.app.utils.QRCodeUtils
+import io.legado.app.utils.getPrefString
+import io.legado.app.utils.putPrefString
+import io.legado.app.utils.toastOnUi
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+// ---------- 导入 ----------
+
+@Composable
+fun ImportScreen() {
+    val overlays = LocalOverlays.current
+    Page("导入") {
+        item {
+            ItemCard("用手机或电脑传", "传书、导入书源都在网页上操作", icon = Icons.Rounded.Wifi) {
+                overlays.push { WebServiceScreen() }
+            }
+        }
+        item {
+            ItemCard("网址导入书源", "输入书源合集的链接", icon = Icons.Rounded.Link) {
+                overlays.input(
+                    TextRequest("书源网址", "https://", ascii = true) { url ->
+                        if (url.length > "https://".length) overlays.push { ImportSourceScreen(url, it) }
+                    },
+                )
+            }
+        }
+        item {
+            ItemCard("手表里的书", "传到书籍目录的文件", icon = Icons.Rounded.Folder) { overlays.push { LocalFilesScreen() } }
+        }
+        item {
+            ItemCard("书源管理", "启用、停用、删除", icon = Icons.Rounded.Source) { overlays.push { SourcesScreen() } }
+        }
+    }
+}
+
+@Composable
+private fun WebServiceScreen() {
+    val activity = LocalContext.current.findActivity() as Activity
+    var running by remember { mutableStateOf(WebService.isRun) }
+    var address by remember { mutableStateOf(if (WebService.isRun) WebService.hostAddress else "") }
+    LaunchedEffect(Unit) {
+        if (!WebService.isRun) WebService.start(activity)
+        while (true) {
+            running = WebService.isRun
+            address = if (running) WebService.hostAddress else ""
+            delay(500)
+        }
+    }
+    // 传书途中熄屏会断 Wi-Fi
+    DisposableEffect(Unit) {
+        activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+    val qr by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, address) {
+        value = if (address.startsWith("http")) {
+            withContext(IO) { QRCodeUtils.createQRCode(address, 360)?.asImageBitmap() }
+        } else {
+            null
+        }
+    }
+    Page("网页传书") {
+        when {
+            !running -> {
+                item { Hint("服务没有运行") }
+                item { ActionButton("启动") { WebService.start(activity) } }
+            }
+            !address.startsWith("http") -> item { Hint(address.ifEmpty { "正在启动…" }) }
+            else -> {
+                qr?.let { image ->
+                    item {
+                        Box(Modifier.background(Color.White, RoundedCornerShape(10.dp)).padding(4.dp)) {
+                            Image(image, "访问地址二维码", Modifier.size(112.dp))
+                        }
+                    }
+                }
+                item { Hint(address, Color.White) }
+                item { Hint("手机或电脑连同一个 Wi-Fi，扫码或输入网址。网页上可以传书、编辑和导入书源。") }
+                item {
+                    ItemCard("停止服务", titleColor = WColors.error) { WebService.stop(activity) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImportSourceScreen(url: String, close: () -> Unit) {
+    val activity = LocalContext.current.findActivity() as Activity
+    val vm = pageViewModel<ImportBookSourceViewModel>()
+    val error by vm.errorLiveData.watchAsState("")
+    val count by vm.successLiveData.watchAsState(-1)
+    var saving by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { vm.importSource(url) }
+    Page("导入书源") {
+        when {
+            error.isNotEmpty() -> {
+                item { Hint(error, WColors.error) }
+                item { ItemCard("返回") { close() } }
+            }
+            count < 0 -> item { Hint("正在下载…") }
+            count == 0 -> item { Hint("链接里没有书源") }
+            else -> {
+                val fresh = vm.newSourceStatus.count { it }
+                val updated = vm.updateSourceStatus.count { it }
+                item { Hint("共 $count 个书源：$fresh 个新的，$updated 个有更新") }
+                item {
+                    ActionButton(
+                        when {
+                            saving -> "正在保存…"
+                            vm.selectCount == 0 -> "都已经是最新的"
+                            else -> "导入 ${vm.selectCount} 个"
+                        },
+                        enabled = !saving && vm.selectCount > 0,
+                    ) {
+                        saving = true
+                        val selected = vm.selectCount
+                        vm.importSelect {
+                            activity.toastOnUi("已导入 $selected 个书源")
+                            close()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalFilesScreen() {
+    val activity = LocalContext.current.findActivity() as Activity
+    val scope = rememberCoroutineScope()
+    val dir = remember { WatchInitProvider.booksDir(activity) }
+    var refresh by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    val files by produceState<List<Pair<File, Boolean>>?>(null, refresh) {
+        value = withContext(IO) {
+            dir?.walkTopDown()?.maxDepth(3)
+                ?.filter { it.isFile && it.name.matches(BOOK_OR_ARCHIVE) }
+                ?.sortedBy { it.name }
+                ?.map { it to (appDb.bookDao.getBook(Uri.fromFile(it).toString()) != null || appDb.bookDao.getBook(it.path) != null) }
+                ?.toList()
+                .orEmpty()
+        }
+    }
+
+    fun import(list: List<File>) {
+        busy = true
+        scope.launch {
+            val result = withContext(IO) { runCatching { LocalBook.importFiles(list.map { Uri.fromFile(it) }) } }
+            activity.toastOnUi(result.fold({ "已加入书架" }, { "导入失败：${it.localizedMessage}" }))
+            busy = false
+            refresh++
+        }
+    }
+
+    Page("手表里的书") {
+        val list = files
+        when {
+            list == null -> item { Hint("读取中…") }
+            busy -> item { Hint("正在导入…") }
+            list.isEmpty() -> item { Hint("没有找到书籍文件。可以用「用手机或电脑传」，或者把 txt、epub 等文件放进：\n${dir?.path}") }
+            else -> {
+                val pending = list.filterNot { it.second }.map { it.first }
+                if (pending.size > 1) item { ActionButton("全部导入（${pending.size}）") { import(pending) } }
+                items(list, key = { it.first.path }) { (file, added) ->
+                    ItemCard(file.name, "${file.length() / 1024} KB", trailing = if (added) "已导入" else null) {
+                        if (!added) import(listOf(file))
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val BOOK_OR_ARCHIVE = Regex("${AppPattern.bookFileRegex.pattern}|${AppPattern.archiveFileRegex.pattern}", RegexOption.IGNORE_CASE)
+
+// ---------- 书源 ----------
+
+@Composable
+private fun SourcesScreen() {
+    val activity = LocalContext.current.findActivity() as Activity
+    val overlays = LocalOverlays.current
+    val scope = rememberCoroutineScope()
+    val sources by remember { appDb.bookSourceDao.flowAll() }.collectAsStateWithLifecycle(null)
+    var filter by remember { mutableStateOf("") }
+    Page("书源") {
+        val all = sources
+        if (all == null) {
+            item { Hint("读取中…") }
+            return@Page
+        }
+        item { Hint("共 ${all.size} 个，启用 ${all.count { it.enabled }} 个。长按可登录或删除") }
+        if (all.size > 8) {
+            item {
+                ItemCard(if (filter.isEmpty()) "筛选" else "筛选：$filter") {
+                    overlays.input(TextRequest("筛选书源", filter, hint = "留空显示全部") { filter = it.trim() })
+                }
+            }
+        }
+        val shown = if (filter.isEmpty()) {
+            all
+        } else {
+            all.filter { it.bookSourceName.contains(filter, true) || it.bookSourceGroup?.contains(filter, true) == true }
+        }
+        items(shown, key = { it.bookSourceUrl }) { source ->
+            SourceRow(
+                name = source.bookSourceName,
+                group = source.bookSourceGroup,
+                enabled = source.enabled,
+                onToggle = { scope.launch(IO) { appDb.bookSourceDao.enable(source.bookSourceUrl, it) } },
+                onLongClick = {
+                    overlays.menu(
+                        source.bookSourceName,
+                        buildList {
+                            if (source.hasLoginUrl) {
+                                add(
+                                    MenuEntry("登录") {
+                                        activity.startActivity(
+                                            Intent(activity, SourceLoginActivity::class.java)
+                                                .putExtra("type", "bookSource")
+                                                .putExtra("key", source.bookSourceUrl),
+                                        )
+                                    },
+                                )
+                            }
+                            add(
+                                MenuEntry("删除", danger = true) {
+                                    overlays.confirm("删除书源「${source.bookSourceName}」？", "删除", danger = true) {
+                                        scope.launch(IO) { appDb.bookSourceDao.delete(source.bookSourceUrl) }
+                                    }
+                                },
+                            )
+                        },
+                    )
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SourceRow(name: String, group: String?, enabled: Boolean, onToggle: (Boolean) -> Unit, onLongClick: () -> Unit) {
+    ItemCard(
+        name,
+        group,
+        trailing = if (enabled) "启用" else "停用",
+        titleColor = if (enabled) Color.White else WColors.faint,
+        onLongClick = onLongClick,
+    ) { onToggle(!enabled) }
+}
+
+// ---------- 设置 ----------
+
+@Composable
+fun SettingsScreen() {
+    val activity = LocalContext.current.findActivity() as Activity
+    val overlays = LocalOverlays.current
+    var version by remember { mutableIntStateOf(0) }
+    Page("设置") {
+        item { SectionTitle("表冠") }
+        item {
+            version
+            ItemCard("滚动速度", trailing = CROWN_SPEEDS[WatchPrefs.crownSpeed(activity)].second) {
+                overlays.pick("滚动速度", CROWN_SPEEDS, WatchPrefs.crownSpeed(activity)) {
+                    WatchPrefs.setCrownSpeed(activity, it)
+                    version++
+                }
+            }
+        }
+        item {
+            version
+            ToggleCard("反转方向", WatchPrefs.crownReverse(activity)) {
+                WatchPrefs.setCrownReverse(activity, it)
+                version++
+            }
+        }
+        item { ItemCard("表冠诊断", "转动没反应时看这里") { overlays.push { CrownLogScreen() } } }
+
+        item { SectionTitle("阅读") }
+        item {
+            version
+            val keep = activity.getPrefString(PreferKey.keepLight, "60")
+            ItemCard("阅读时亮屏", trailing = KEEP_LIGHT.firstOrNull { it.first == keep }?.second ?: "$keep 秒") {
+                overlays.pick("阅读时亮屏", KEEP_LIGHT, keep) {
+                    activity.putPrefString(PreferKey.keepLight, it)
+                    version++
+                }
+            }
+        }
+
+        item { SectionTitle("数据") }
+        item { ItemCard("书源管理") { overlays.push { SourcesScreen() } } }
+        item {
+            ItemCard("备份与同步", "WebDAV 同步进度和书架") {
+                activity.startActivity(
+                    Intent(activity, ConfigActivity::class.java).putExtra("configTag", ConfigTag.BACKUP_CONFIG),
+                )
+            }
+        }
+
+        item { SectionTitle("其他") }
+        item {
+            ItemCard("手机版界面", "发现、订阅等还没有重做的功能") {
+                activity.startActivity(Intent(activity, MainActivity::class.java))
+            }
+        }
+        item {
+            ItemCard("检查更新", "当前 ${BuildConfig.VERSION_NAME}") { overlays.push { UpdateScreen() } }
+        }
+        item { Hint("基于 Legado Max，GPL-3.0 开源\ngithub.com/lanmuv/legado-watch") }
+    }
+}
+
+@Composable
+private fun UpdateScreen() {
+    val activity = LocalContext.current.findActivity() as Activity
+    val scope = rememberCoroutineScope()
+    var attempt by remember { mutableIntStateOf(0) }
+    var release by remember { mutableStateOf<WatchUpdater.Release?>(null) }
+    var error by remember { mutableStateOf("") }
+    var percent by remember { mutableIntStateOf(-1) }
+    var file by remember { mutableStateOf<File?>(null) }
+
+    LaunchedEffect(attempt) {
+        error = ""
+        try {
+            release = WatchUpdater.check()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = e.localizedMessage ?: "检查更新失败"
+        }
+    }
+    // 下载时熄屏会断 Wi-Fi
+    DisposableEffect(Unit) {
+        activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+
+    fun install(apk: File) {
+        if (!WatchUpdater.install(activity, apk)) activity.toastOnUi("请允许「安装未知应用」，再点一次安装")
+    }
+
+    fun download(target: WatchUpdater.Release) {
+        error = ""
+        percent = 0
+        scope.launch {
+            try {
+                file = WatchUpdater.download(activity, target) { percent = it }.also(::install)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.localizedMessage ?: "下载失败"
+            } finally {
+                percent = -1
+            }
+        }
+    }
+
+    Page("检查更新") {
+        val latest = release
+        val apk = file
+        item { Hint("当前版本 ${BuildConfig.VERSION_NAME}") }
+        if (error.isNotEmpty()) item { Hint(error, WColors.error) }
+        when {
+            latest == null && error.isEmpty() -> item { Hint("正在检查…") }
+            latest == null -> item { ItemCard("重试", titleColor = WColors.accent) { attempt++ } }
+            !latest.isNewer -> item { Hint("已经是最新版", Color.White) }
+            else -> {
+                item { Hint("新版本 ${latest.versionName}，${latest.size / 1024 / 1024} MB", Color.White) }
+                item {
+                    when {
+                        percent >= 0 -> ActionButton("下载 $percent%", enabled = false) {}
+                        apk != null -> ActionButton("安装") { install(apk) }
+                        else -> ActionButton("下载并安装") { download(latest) }
+                    }
+                }
+                if (latest.notes.isNotBlank()) item { Hint(latest.notes) }
+            }
+        }
+        item { Hint("也可以在浏览器里下载：\n${WatchUpdater.latestApkUrl}") }
+    }
+}
+
+@Composable
+private fun CrownLogScreen() {
+    Page("表冠诊断") {
+        item { Hint("转动表冠，下面会列出收到的事件") }
+        if (Crown.log.isEmpty()) item { Hint("还没有收到任何事件") }
+        Crown.log.toList().forEach { line -> item { Hint(line, Color.White) } }
+    }
+}
+
+private val CROWN_SPEEDS = listOf(0 to "慢", 1 to "标准", 2 to "快")
+
+private val KEEP_LIGHT = listOf(
+    "0" to "跟随系统",
+    "60" to "1 分钟",
+    "300" to "5 分钟",
+    "600" to "10 分钟",
+    "-1" to "常亮",
+)

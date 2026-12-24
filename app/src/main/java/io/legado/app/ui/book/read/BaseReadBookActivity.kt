@@ -50,6 +50,7 @@ import io.legado.app.utils.setOnApplyWindowInsetsListenerCompat
 import io.legado.app.utils.showDialogFragment
 import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.viewbindingdelegate.viewBinding
+import io.legado.app.watch.WatchMode
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -105,7 +106,7 @@ abstract class BaseReadBookActivity :
                 title = "选择书籍所在文件夹"
             }
         }
-        if (!LocalConfig.readHelpVersionIsLast) {
+        if (!LocalConfig.readHelpVersionIsLast && !WatchMode.enabled) {
             if (isTv) {
                 showCustomPageKeyConfig()
             } else {

@@ -17,6 +17,7 @@ import io.legado.app.lib.theme.Selector
 import io.legado.app.lib.theme.ThemeStore
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.filletBackground
+import io.legado.app.watch.WatchMode
 import splitties.systemservices.windowManager
 
 fun AlertDialog.applyTint(): AlertDialog {
@@ -39,6 +40,7 @@ fun AlertDialog.applyTint(): AlertDialog {
             it.applyTint(context.accentColor)
         }
     }
+    WatchMode.ui?.onDialogShown(this)
     return this
 }
 

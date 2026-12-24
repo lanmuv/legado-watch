@@ -156,6 +156,12 @@ class TextChapterLayout(
     private val visibleHeight = ChapterProvider.visibleHeight
     private val visibleWidth = ChapterProvider.visibleWidth
 
+    /** 圆屏按弦长排版的几何参数，非圆屏为 null */
+    private val roundGeometry = ChapterProvider.roundGeometry
+
+    /** 当前行的可用宽度：圆屏上随行高位置变化，其余情况恒等于 [visibleWidth] */
+    private var lineWidth = visibleWidth
+
     private val viewWidth = ChapterProvider.viewWidth
     private val doublePage = ChapterProvider.doublePage
     private val indentCharWidth = ChapterProvider.indentCharWidth
@@ -863,6 +869,21 @@ class TextChapterLayout(
                     prepareNextPageIfNeed(durY + height)
                 }
             }
+            if (roundGeometry != null) {
+                // 圆屏：图片四角不能出圆，等比缩小后放到页面正中；放不下就单独占一页
+                val fitted = roundGeometry.fitImage(width, height)
+                width = fitted.first
+                height = fitted.second
+                if (height > visibleHeight) {
+                    width = width * visibleHeight / height
+                    height = visibleHeight
+                }
+                val centeredTop = (visibleHeight - height) / 2f
+                if (roundGeometry.insetAt(durY, height.toFloat()) * 2 + width > visibleWidth) {
+                    if (durY > centeredTop) prepareNextPageIfNeed()
+                    durY = centeredTop
+                }
+            }
             val textLine = TextLine(isImage = true)
             textLine.text = " "
             textLine.lineTop = durY + paddingTop
@@ -913,7 +934,9 @@ class TextChapterLayout(
                 ),
             ),
         )
-        val width = visibleWidth
+        // 圆屏：富文本段落行高不固定，统一按页顶那一行的弦长收窄，任何高度都不会出圆
+        val htmlInset = roundGeometry?.insetAt(0f, contentPaintTextHeight) ?: 0
+        val width = visibleWidth - 2 * htmlInset
         val textPaint = contentPaint
         // 九宫格"强制"策略：HTML 走 StaticLayout，只有把推开的宽度挂到邻字身上（Span），
         // 断行与两端对齐才会一起生效
@@ -970,7 +993,7 @@ class TextChapterLayout(
             val textLine = TextLine(isHtml = true)
             val lineText = StringBuilder()
             val lineLeft = staticLayout.getLineLeft(lineIndex)
-            textLine.startX = absStartX + lineLeft // x坐标
+            textLine.startX = (absStartX + htmlInset) + lineLeft // x坐标
             val mLineTop = staticLayout.getLineTop(lineIndex).toFloat()
             val mLineBottom = staticLayout.getLineBottom(lineIndex).toFloat()
             val lineHeight = mLineBottom - mLineTop
@@ -1079,8 +1102,8 @@ class TextChapterLayout(
                                 }
                                 columns.add(
                                     ImageColumn(
-                                        start = absStartX + charX,
-                                        end = absStartX + charRight,
+                                        start = (absStartX + htmlInset) + charX,
+                                        end = (absStartX + htmlInset) + charRight,
                                         src = renderSrc,
                                         click = click,
                                         isAnimated = if (ParagraphBubbleRenderer.isBubbleSrc(renderSrc)) false else isAnimated,
@@ -1106,8 +1129,8 @@ class TextChapterLayout(
                         if (isBubble) {
                             columns.add(
                                 ImageColumn(
-                                    start = absStartX + charX,
-                                    end = absStartX + charRight,
+                                    start = (absStartX + htmlInset) + charX,
+                                    end = (absStartX + htmlInset) + charRight,
                                     src = forcedSrc,
                                     click = bubbleResult.click,
                                     isAnimated = false,
@@ -1137,8 +1160,8 @@ class TextChapterLayout(
                         if (char == HR_PLACE_CHAR) {
                             columns.add(
                                 TextHtmlColumn(
-                                    absStartX.toFloat(),
-                                    (absStartX + width - paddingRight).toFloat(),
+                                    (absStartX + htmlInset).toFloat(),
+                                    ((absStartX + htmlInset) + width - paddingRight).toFloat(),
                                     HR_PLACE_STR,
                                     textSize,
                                     textColor,
@@ -1167,9 +1190,9 @@ class TextChapterLayout(
                 if (needAddText) {
                     columns.add(
                         TextHtmlColumn(
-                            absStartX + charX + spacingBeforeChar,
+                            (absStartX + htmlInset) + charX + spacingBeforeChar,
                             // 九宫格"强制"外推与命中字距给字符多加的宽度都要扣掉，否则背景会跟着一起变宽
-                            absStartX + charRight -
+                            (absStartX + htmlInset) + charRight -
                                 (columnTrimEnd?.getOrNull(charIndex) ?: 0f) - spacingAfterChar,
                             char,
                             textSize,
@@ -1202,7 +1225,7 @@ class TextChapterLayout(
             }
             textLine.text = lineText.toString()
             if (textFullJustify && !textLine.isParagraphEnd) {
-                justifyHtmlLine(columns, textLine, visibleWidth)
+                justifyHtmlLine(columns, textLine, width)
             } else {
                 textLine.addColumns(columns)
             }
@@ -1715,6 +1738,14 @@ class TextChapterLayout(
         }
         // 标点允许行首是「无视中文标点禁则」的诉求，只有自研断行器能实现（StaticLayout 由平台
         // 按 UAX#14 硬编码避头尾，无 API 可关），因此该开关开启时强制走 ZhLayout
+        // 圆屏：先定起始高度，再按每行所在高度的弦长断行
+        val startsWithTitleSpacing =
+            isTitle && textPages.isEmpty() && pendingTextPage.lines.isEmpty()
+        val lineSpacingForInsets = if (useTitleLineSpacing) titleLineSpacing else lineSpacingExtra
+        val roundInsets = roundGeometry?.let {
+            if (startsWithTitleSpacing) durY += titleTopSpacing
+            it.LineInsets(durY, textHeight, lineSpacingForInsets)
+        }
         val layout = if (useZhLayout || allowPunctAtLineStart) {
             val (words, widths) = measureTextSplit(text, layoutWidthsArray)
             val indentSize = if (isFirstLine) paragraphIndent.length else 0
@@ -1726,7 +1757,22 @@ class TextChapterLayout(
                 widths,
                 indentSize,
                 ignorePunctRules = allowPunctAtLineStart,
+                lineWidthProvider = roundInsets?.let { insets -> insets::widthOf },
             )
+        } else if (roundInsets != null) {
+            val layoutText = buildFontAwareLayoutText(
+                text,
+                charStyles,
+                mergeWidthAdd(neighborPush?.widthAdd, matchSpacingWidths),
+            )
+            // StaticLayout 的缩进按行给数组：行数上限按最窄行宽估算，够覆盖整段
+            val maxLines = (layoutWidthsArray.sumFirst(text.length) / (visibleWidth / 8f)).toInt() + 8
+            StaticLayout.Builder
+                .obtain(layoutText, 0, layoutText.length, textPaint, visibleWidth)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setIncludePad(true)
+                .setIndents(null, IntArray(maxLines) { roundInsets[it] * 2 })
+                .build()
         } else {
             StaticLayout(
                 buildFontAwareLayoutText(
@@ -1743,6 +1789,9 @@ class TextChapterLayout(
             )
         }
         durY = when {
+            // 圆屏的起始高度已在断行前确定
+            roundInsets != null -> durY
+
             // 标题y轴居中
             emptyContent && textPages.isEmpty() -> {
                 val textPage = pendingTextPage
@@ -1787,9 +1836,13 @@ class TextChapterLayout(
             val lineText = text.substring(lineStart, lineEnd)
             // 命中行行距：包含命中的行才加，同一行内上/下留白各取较大值
             val (highlightLineTop, highlightLineBottom) =
-                extractLineSpacing(charStyles, lineStart, lineEnd)
+                if (roundInsets != null) 0f to 0f else extractLineSpacing(charStyles, lineStart, lineEnd)
             // 命中行行距也要算进翻页判断，否则命中行落在页底时会被推到版面外看不见
             prepareNextPageIfNeed(durY + highlightLineTop + textHeight + highlightLineBottom)
+            // 圆屏：本行收窄到弦长以内，行首相应右移
+            val lineInset = roundInsets?.get(lineIndex) ?: 0
+            val lineStartX = absStartX + lineInset
+            lineWidth = visibleWidth - 2 * lineInset
             // 本行命中字距实际占的宽度：两端对齐与标题对齐的基准都要含它，否则整行右侧溢出
             val lineMatchSpacing = charStyles.measureLineMatchSpacing(lineStart, lineEnd)
             val (words, widths) = measureTextSplit(lineText, widthsArray, lineStart)
@@ -1815,10 +1868,10 @@ class TextChapterLayout(
             } else {
                 0f
             }
-            // 行尾要压回 visibleWidth - endBleed 才放得下背景右缘；末行右侧空白不足时才需要压缩
+            // 行尾要压回 lineWidth - endBleed 才放得下背景右缘；末行右侧空白不足时才需要压缩
             // （行宽判断同样要含命中字距，留白是真实占位）
             val endSqueezeNeeded = endBleed > 0f &&
-                (visibleWidth - lineStartExtra - desiredWidth - lineMatchSpacing) < endBleed
+                (lineWidth - lineStartExtra - desiredWidth - lineMatchSpacing) < endBleed
             // 行末落在九宫格气泡段里（匹配延续到下一行）：行末没有邻字可推（computeNeighborPush 的
             // widthAdd 会落到下一行首字上，对本行无效）、也没有段末压缩可借。参考 MD3 分支：排版期
             // 把角装饰宽度让出来——两端对齐按负 residual 压缩行宽、自然排列由 exceed 压回——
@@ -1874,7 +1927,7 @@ class TextChapterLayout(
                 0 if layout.lineCount > 1 && !isTitle && isFirstLine -> {
                     // 多行的第一行 非标题
                     addCharsToLineFirst(
-                        book, absStartX, textLine, words, textPaint,
+                        book, lineStartX, textLine, words, textPaint,
                         desiredWidth, lineMatchSpacing, widths, srcList, clickList, charStyles, lineStart,
                         lineStartExtra,
                         wrapEndBleed,
@@ -1889,11 +1942,11 @@ class TextChapterLayout(
                                 emptyContent ||
                                 isVolumeTitle ||
                                 imageStyle?.uppercase() == Book.imgStyleSingle -> {
-                                (visibleWidth - desiredWidth - lineMatchSpacing) / 2
+                                (lineWidth - desiredWidth - lineMatchSpacing) / 2
                             }
                             // 右对齐：扣掉段末匹配让出的外扩量，背景右侧边缘正好落在正文列右边界；
                             // 行满时扣成负数会把左侧文字挤进页边距，改为保住文字、外扩量部分溢出
-                            isRightTitle -> (visibleWidth - desiredWidth - lineMatchSpacing - titleEndExtra)
+                            isRightTitle -> (lineWidth - desiredWidth - lineMatchSpacing - titleEndExtra)
                                 .coerceAtLeast(0f)
                             else -> lineStartExtra
                         }
@@ -1904,18 +1957,18 @@ class TextChapterLayout(
                     }
                     if (!isTitle && textFullJustify && endSqueezeNeeded) {
                         // 末行右端放不下段末外扩：走两端对齐的压缩分布。addCharsToLineMiddle 的
-                        // 行尾基准是 visibleWidth，desiredWidth 补上全部外扩量后 residual 恒为负、
-                        // 行尾正好落在 visibleWidth - endBleed，背景右缘贴住正文列右边界。
+                        // 行尾基准是 lineWidth，desiredWidth 补上全部外扩量后 residual 恒为负、
+                        // 行尾正好落在 lineWidth - endBleed，背景右缘贴住正文列右边界。
                         // 这里的负 residual 是刻意压缩，clampNegativeResidual 必须关掉
                         addCharsToLineMiddle(
-                            book, absStartX, textLine, words, textPaint,
+                            book, lineStartX, textLine, words, textPaint,
                             desiredWidth + startX + endBleed + lineMatchSpacing, startX,
                             widths, srcList, clickList, charStyles, lineStart,
                             clampNegativeResidual = false,
                         )
                     } else {
                         addCharsToLineNatural(
-                            book, absStartX, textLine, words,
+                            book, lineStartX, textLine, words,
                             startX, !isTitle && lineIndex == 0, widths, srcList, clickList, charStyles, lineStart,
                         )
                     }
@@ -1928,13 +1981,13 @@ class TextChapterLayout(
                                 emptyContent ||
                                 isVolumeTitle ||
                                 imageStyle?.uppercase() == Book.imgStyleSingle -> {
-                                (visibleWidth - desiredWidth - lineMatchSpacing) / 2
+                                (lineWidth - desiredWidth - lineMatchSpacing) / 2
                             }
-                            isRightTitle -> visibleWidth - desiredWidth - lineMatchSpacing
+                            isRightTitle -> lineWidth - desiredWidth - lineMatchSpacing
                             else -> lineStartExtra
                         }
                         addCharsToLineNatural(
-                            book, absStartX, textLine, words,
+                            book, lineStartX, textLine, words,
                             startX, false, widths, srcList, clickList, charStyles, lineStart,
                         )
                     } else {
@@ -1944,7 +1997,7 @@ class TextChapterLayout(
                         // 行首/行末落在气泡段内时再补各自的预留量（行首右移让出左角、行末压缩让出
                         // 右角），都是刻意的负 residual（行首/行末没有邻字可推）
                         addCharsToLineMiddle(
-                            book, absStartX, textLine, words, textPaint,
+                            book, lineStartX, textLine, words, textPaint,
                             desiredWidth + lineStartExtra + wrapStartBleed + lineMatchSpacing,
                             lineStartExtra + wrapStartBleed,
                             widths, srcList, clickList, charStyles, lineStart,
@@ -1972,10 +2025,17 @@ class TextChapterLayout(
                 textPage.height = durY
             }
         }
+        lineWidth = visibleWidth
         // 分段后的标题行之间不加正文段距；其余段落照旧
         if (!useTitleLineSpacing) {
             durY += textHeight * paragraphSpacing / 10f
         }
+    }
+
+    private fun FloatArray.sumFirst(count: Int): Float {
+        var sum = 0f
+        for (i in 0 until minOf(count, size)) sum += this[i]
+        return sum
     }
 
     /** 合并两份"额外宽度"数组（九宫格外推 + 命中字距），都为 null 时返回 null */
@@ -2135,7 +2195,7 @@ class TextChapterLayout(
         }
         // 行末预留量让 residual 额外变负：两端对齐把行压缩 wrapEndBleed 宽，行尾正好落在
         // 正文列右边界 - wrapEndBleed，气泡右缘（文字 + 外扩）完整落在列内不被裁掉
-        val residualWidth = (visibleWidth - desiredWidth - wrapEndBleed).let {
+        val residualWidth = (lineWidth - desiredWidth - wrapEndBleed).let {
             if (clampNegativeResidual && wrapEndBleed <= 0f) it.coerceAtLeast(0f) else it
         }
         val spaceSize = words.count { it == " " }
@@ -2344,7 +2404,7 @@ class TextChapterLayout(
     ) {
         var size = words.size
         if (size < 2) return
-        val visibleEnd = absStartX + visibleWidth
+        val visibleEnd = absStartX + lineWidth
         val columns = textLine.columns
         var offset = 0
         val endColumn = if (words.last() == " ") {

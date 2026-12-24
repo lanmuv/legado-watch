@@ -10,6 +10,7 @@ import io.legado.app.constant.PreferKey
 import io.legado.app.utils.getPrefInt
 import io.legado.app.utils.getPrefString
 import io.legado.app.utils.sysConfiguration
+import io.legado.app.watch.WatchMode
 import java.util.*
 
 
@@ -29,6 +30,8 @@ object AppContextWrapper {
             configuration.locale = targetLocale
         }
         configuration.fontScale = getFontScale(context)
+        // 手表版：手机布局的页面降低密度后才放得下
+        WatchMode.legacyDensityDpi(context)?.let { configuration.densityDpi = it }
         return context.createConfigurationContext(configuration)
     }
 
@@ -63,6 +66,7 @@ object AppContextWrapper {
                 locale = targetLocale
             }
             fontScale = getFontScale(context)
+            WatchMode.legacyDensityDpi(context)?.let { densityDpi = it }
         }
         runCatching {
             resources.updateConfiguration(merged, resources.displayMetrics)

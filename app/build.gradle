@@ -77,6 +77,12 @@ static def releaseCode() {
     return new Date().format("yyDDDHHmm", TimeZone.getTimeZone("GMT+8")).toInteger()
 }
 
+// 手表版的版本号单独维护在 watch.properties
+def watchProps = new Properties()
+rootProject.file("watch.properties").withInputStream { watchProps.load(it) }
+def watchVersionCode = watchProps.getProperty("versionCode").toInteger()
+def watchVersionName = watchProps.getProperty("versionName")
+
 def name = "legado"
 def version = "3." + releaseTime()
 def gitCommits = 0
@@ -163,6 +169,20 @@ android {
             applicationId = "io.legado.app.yuedu"
             manifestPlaceholders = [app_name: "@string/app_name"]
         }
+        // 圆屏手表版：界面在 src/appWatch 里，其余沿用主工程
+        appWatch {
+            dimension = "app"
+            applicationId = "io.legado.app.watch"
+            minSdk = 28
+            manifestPlaceholders = [app_name: "@string/app_name_watch"]
+            versionCode = watchVersionCode
+            versionName = watchVersionName
+            buildConfigField "String", "WATCH_UPDATE_BASE", "\"https://mumu.cn-nb2.rains3.com/legado-watch/\""
+            ndk {
+                // 模拟器验证时用 -PwatchAbis=x86 覆盖
+                abiFilters.addAll((project.findProperty("watchAbis") ?: "armeabi-v7a,arm64-v8a").toString().split(","))
+            }
+        }
     }
     buildTypes {
         release {
@@ -171,8 +191,9 @@ android {
             }
             applicationIdSuffix = '.release'
 
-            minifyEnabled = true
-            shrinkResources = true
+            // 手表版在模拟器上验证界面时用 -PwatchFast 跳过混淆，正式包不要带
+            minifyEnabled = !project.hasProperty('watchFast')
+            shrinkResources = !project.hasProperty('watchFast')
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro', 'cronet-proguard-rules.pro'
         }
         debug {
@@ -188,12 +209,18 @@ android {
             // proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro', 'cronet-proguard-rules.pro'
         }
     }
+    // 手表版只构建 release，单元测试也跑 release，省掉整套 debug 编译
+    if (gradle.startParameter.taskNames.any { it.toLowerCase().contains('watch') }) {
+        testBuildType = 'release'
+        // 构建服务器内存不够同时跑 lint 和 R8；需要时单独执行 :app:lintAppWatchRelease
+        lint.checkReleaseBuilds = false
+    }
     // ABI 分拆仅用于 Release 发布产物；Debug 本地构建保持单一 universal 包，
     // 避免按 armeabi-v7a/arm64-v8a/universal 重复打包拖慢日常构建。
     // 配置缓存已关闭（gradle.properties: unsafe.configuration-cache=false），读取任务名安全。
     def enableAbiSplits = gradle.startParameter.taskNames.any {
         it.toLowerCase().contains('release')
-    }
+    } && !gradle.startParameter.taskNames.any { it.toLowerCase().contains('watch') } // 手表版只出一个包
     logger.lifecycle("ABI splits enabled: {} (tasks: {})", enableAbiSplits, gradle.startParameter.taskNames)
     splits {
         abi {
@@ -209,7 +236,8 @@ android {
             def flavorLabel = [
                     appS     : "正式版",
                     appMax   : "测试版",
-                    appLegacy: "兼容版"
+                    appLegacy: "兼容版",
+                    appWatch : "手表版"
             ][flavorName] ?: flavorName
             def flavorSuffix = [
                     appS     : "releaseS",
@@ -225,7 +253,7 @@ android {
             } else if (outputDir.contains("arm64-v8a")) {
                 abiPart = "_arm64-v8a"
             }
-            outputFileName = "${name}_${flavorLabel}_${defaultConfig.versionName}_${flavorSuffix}${abiPart}.apk"
+            outputFileName = "${name}_${flavorLabel}_${flavorName == "appWatch" ? watchVersionName : defaultConfig.versionName}_${flavorSuffix}${abiPart}.apk"
         }
     }
 
@@ -279,6 +307,13 @@ android {
 
 }
 
+// 手表版不接 Firebase：google-services.json 里没有它的包名，关掉对应任务即可
+tasks.configureEach {
+    if (it.name.startsWith("processAppWatch") && it.name.endsWith("GoogleServices")) {
+        it.enabled = false
+    }
+}
+
 dependencies {
     //Timber 日志库: https://github.com/JakeWharton/timber
     implementation(libs.timber)
@@ -308,6 +343,8 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.runtime.compose)
     debugImplementation(libs.compose.ui.tooling)
+    // 圆屏列表（仅手表版）
+    appWatchImplementation(libs.wear.compose.foundation)
     
     //kotlin
     //noinspection GradleDependency,DifferentStdlibGradleVersion

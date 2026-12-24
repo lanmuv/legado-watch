@@ -1,0 +1,73 @@
+package io.legado.app.watch
+
+import android.app.Application
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.net.Uri
+import io.legado.app.constant.PreferKey
+
+/**
+ * 手表版启动入口，早于 [io.legado.app.App.onCreate]：
+ * 首次启动写入适合手表的默认设置，并注册手表界面。
+ */
+class WatchInitProvider : ContentProvider() {
+
+    override fun onCreate(): Boolean {
+        val ctx = context ?: return false
+        writeDefaults(ctx)
+        WatchMode.ui = WatchReaderUi
+        (ctx.applicationContext as? Application)?.registerActivityLifecycleCallbacks(LegacyScreenAdapter)
+        return true
+    }
+
+    private fun writeDefaults(ctx: Context) {
+        // 与 PreferenceManager.getDefaultSharedPreferences 同名
+        val sp = ctx.getSharedPreferences("${ctx.packageName}_preferences", Context.MODE_PRIVATE)
+        val edit = sp.edit()
+        if (sp.getInt(KEY_DEFAULTS_VERSION, 0) < 1) {
+            edit.putInt(KEY_DEFAULTS_VERSION, 1)
+            edit.putString(PreferKey.themeMode, "2") // 深色，OLED 省电
+            edit.putBoolean(PreferKey.hideStatusBar, true)
+            edit.putBoolean(PreferKey.hideNavigationBar, true)
+            edit.putBoolean(PreferKey.textBottomJustify, false)
+            edit.putBoolean(PreferKey.shareLayout, true) // 换配色时字号、行距不变
+            edit.putString(PreferKey.keepLight, "60") // 阅读时最后一次操作后亮屏 1 分钟
+            edit.putInt(PreferKey.threadCount, 6)
+            edit.putInt(PreferKey.preDownloadNum, 5)
+            edit.putBoolean(PreferKey.readAloudFloatingUi, false)
+        }
+        if (sp.getString(PreferKey.defaultBookTreeUri, null).isNullOrBlank()) {
+            // 网页传书的保存位置：应用自己的目录，不需要存储权限
+            booksDir(ctx)?.let {
+                edit.putString(PreferKey.defaultBookTreeUri, Uri.fromFile(it).toString())
+            }
+        }
+        edit.commit()
+    }
+
+    override fun query(
+        uri: Uri,
+        projection: Array<out String>?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+        sortOrder: String?,
+    ): Cursor? = null
+
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+    override fun update(
+        uri: Uri,
+        values: ContentValues?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+    ): Int = 0
+
+    companion object {
+        private const val KEY_DEFAULTS_VERSION = "watchDefaultsVersion"
+
+        fun booksDir(ctx: Context) = ctx.getExternalFilesDir("books")?.apply { mkdirs() }
+    }
+}

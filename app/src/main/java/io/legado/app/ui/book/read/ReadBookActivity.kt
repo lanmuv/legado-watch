@@ -154,6 +154,7 @@ import androidx.lifecycle.Lifecycle
 import com.script.rhino.runScriptWithContext
 import io.legado.app.model.analyzeRule.AnalyzeUrl.Companion.paramPattern
 import io.legado.app.ui.login.SourceLoginJsExtensions
+import io.legado.app.watch.WatchMode
 import java.text.DateFormat
 import java.text.DecimalFormat
 import java.util.Date
@@ -302,6 +303,7 @@ class ReadBookActivity :
         binding.selectionMagnifier.readView = binding.readView
         binding.readView.magnifierOverlay = binding.selectionMagnifier
         window.setBackgroundDrawable(null)
+        WatchMode.ui?.onReaderCreated(this)
         upScreenTimeOut()
         ReadBook.register(this)
         onBackPressedDispatcher.addCallback(this) {
@@ -858,7 +860,7 @@ class ReadBookActivity :
 
         if (keyCode == KeyEvent.KEYCODE_MENU) {
             if (isDown && !binding.readMenu.canShowMenu) {
-                binding.readMenu.runMenuIn()
+                showMenuBar()
                 return true
             }
             if (!isDown && !binding.readMenu.canShowMenu) {
@@ -1471,6 +1473,17 @@ class ReadBookActivity :
         binding.readView.pageDelegate?.keyTurnPage(direction)
     }
 
+    /** 表冠翻页（手表版） */
+    fun turnPage(direction: PageDirection) {
+        if (!menuLayoutIsVisible) keyPage(direction)
+    }
+
+    /** 表冠滚动正文（手表版，滚动翻页模式） */
+    fun scrollReader(offset: Int) {
+        if (menuLayoutIsVisible) return
+        (binding.readView.pageDelegate as? ScrollPageDelegate)?.curPage?.scroll(offset)
+    }
+
     override fun upMenuView() {
         handler.post {
             upMenu()
@@ -1567,12 +1580,17 @@ class ReadBookActivity :
             else -> ReadBook.durChapterIndex
         }
         binding.readMenu.setSeekPage(progress)
+        WatchMode.ui?.onReaderPageChanged(this)
     }
 
     /**
      * 显示菜单
      */
     override fun showMenuBar() {
+        WatchMode.ui?.let {
+            it.showReadMenu(this)
+            return
+        }
         binding.readMenu.runMenuIn()
     }
 
@@ -1607,7 +1625,7 @@ class ReadBookActivity :
         when {
             isAutoPage -> showDialogFragment<AutoReadDialog>()
             isShowingSearchResult -> binding.searchMenu.runMenuIn()
-            else -> binding.readMenu.runMenuIn()
+            else -> showMenuBar()
         }
     }
 

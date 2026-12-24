@@ -24,7 +24,9 @@ class ZhLayout(
     words: List<String>,
     widths: List<Float>,
     indentSize: Int,
-    private val ignorePunctRules: Boolean = false
+    private val ignorePunctRules: Boolean = false,
+    /** 圆屏按弦长排版时每行可用宽度不同；为 null 时各行同宽 */
+    private val lineWidthProvider: ((Int) -> Int)? = null,
 ) : Layout(text, textPaint, width, Alignment.ALIGN_NORMAL, 0f, 0f) {
     companion object {
         private val cnCharWidthCache = WeakHashMap<Paint, Float>()
@@ -64,7 +66,7 @@ class ZhLayout(
             var offset = 0f
             var breakCharCnt = 0
 
-            if (lineW > width) {
+            if (lineW > (lineWidthProvider?.invoke(line) ?: width)) {
                 /*无视标点规则时：不区分标点，一律正常断行（标点可落在行首）*/
                 breakMod = if (ignorePunctRules) {
                     BreakMod.NORMAL
