@@ -26,6 +26,8 @@ import java.util.concurrent.TimeUnit
 object WatchUpdater {
 
     class Release(
+        /** 安装包所在的目录 */
+        val base: String,
         val versionCode: Long,
         val versionName: String,
         val apk: String,
@@ -36,14 +38,15 @@ object WatchUpdater {
 
     val latestApkUrl get() = BuildConfig.WATCH_UPDATE_BASE + "latest.apk"
 
-    /** 网页内核的清单：每种架构一个安装包，取手表优先支持的那个 */
+    /** 腕上浏览器（网页内核）的清单：每种架构一个安装包，取手表优先支持的那个 */
     suspend fun checkWebEngine(): Release = withContext(IO) {
-        val json = fetchJson("web.json")
+        val json = fetchJson(BuildConfig.WATCH_BROWSER_BASE + "web.json")
         val files = json.getJSONObject("files")
         val abi = Build.SUPPORTED_ABIS.firstOrNull { files.has(it) }
             ?: throw NoStackTraceException("没有适合这块手表处理器的网页内核")
         val file = files.getJSONObject(abi)
         Release(
+            base = BuildConfig.WATCH_BROWSER_BASE,
             versionCode = json.getLong("versionCode"),
             versionName = json.getString("versionName"),
             apk = file.getString("apk"),
@@ -53,9 +56,9 @@ object WatchUpdater {
         )
     }
 
-    private fun fetchJson(name: String): JSONObject {
+    private fun fetchJson(url: String): JSONObject {
         val request = Request.Builder()
-            .url(BuildConfig.WATCH_UPDATE_BASE + name + "?t=${System.currentTimeMillis()}")
+            .url(url + "?t=${System.currentTimeMillis()}")
             .build()
         return okHttpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw NoStackTraceException("读取版本信息失败 HTTP ${response.code}")
@@ -70,8 +73,9 @@ object WatchUpdater {
     private val APK_NAME = Regex("^[A-Za-z0-9._-]+\\.apk$")
 
     suspend fun check(): Release = withContext(IO) {
-        val json = fetchJson("latest.json")
+        val json = fetchJson(BuildConfig.WATCH_UPDATE_BASE + "latest.json")
         Release(
+            base = BuildConfig.WATCH_UPDATE_BASE,
             versionCode = json.getLong("versionCode"),
             versionName = json.getString("versionName"),
             apk = json.getString("apk"),
@@ -104,7 +108,7 @@ object WatchUpdater {
         // 安装时系统还要复制一份并解开
         val need = release.size * 4 - part.length()
         if (dir.usableSpace < need) throw NoStackTraceException("手表空间不够，先腾出 ${need / 1024 / 1024} MB")
-        fetchAll(BuildConfig.WATCH_UPDATE_BASE + release.apk, part, release.size, onProgress)
+        fetchAll(downloadUrl(release), part, release.size, onProgress)
         if (!sha256(part).equals(release.sha256, ignoreCase = true)) {
             part.delete()
             throw NoStackTraceException("安装包校验失败，请重试")
@@ -226,5 +230,5 @@ object WatchUpdater {
         return true
     }
 
-    fun downloadUrl(release: Release) = BuildConfig.WATCH_UPDATE_BASE + release.apk
+    fun downloadUrl(release: Release) = release.base + release.apk
 }

@@ -14,9 +14,8 @@
 - `ReaderScreens.kt`：换源、书内搜索、阅读设置、TXT 目录规则。`AudioScreen.kt`：盖在手机版听书页上的播放界面，播放逻辑仍由原页面负责。`LogScreen.kt`：运行日志。
 - `res/values/dimens.xml`：缩小手机页面顶栏图标的宽度，不然标题会被挤没。
 - `WatchLogin.kt`：书源登录的圆屏布局。
-- `watch-web/`：网页内核配套包，独立的 Gradle 工程，内置 GeckoView（Firefox 的内核），单独安装，包名 `io.legado.app.watch.web`。
-  很多手表系统没有 WebView，应用内「设置 → 网页内核」按处理器架构下载。`WebEngine.kt` 绑定它的服务：后台渲染（`BackstageWebView` 在没有 WebView 时走这里）、显示网页、带回源码和 Cookie。
-  两边的消息约定分别写在 `WebEngine.kt` 和 `watch-web` 的 `Protocol.kt`，要一起改；配不上旧包时调高 `MIN_VERSION`。服务和页面用 signature 权限保护，两个包必须用同一个密钥签名。
+- `WebEngine.kt`：很多手表系统没有 WebView，网页交给另外安装的「腕上浏览器」（单独的项目，内置 Firefox 的内核 GeckoView，包名 `com.wristweb`），应用内「设置 → 腕上浏览器」按处理器架构下载。这里绑定它的服务：后台渲染（`BackstageWebView` 在没有 WebView 时走这里）、显示网页、带回源码和 Cookie。
+  两边的消息约定分别写在 `WebEngine.kt` 和浏览器项目的 `Protocol.kt`，要一起改；配不上旧包时调高 `MIN_VERSION`。浏览器会核对调用方的包名和签名，自己编译的版本用不了它。
   不支持书源在网页脚本里调用 `java`、`source`、`cache` 对象（`webJs` 规则的扩展接口）。
 - `WatchBrowser.kt`、`WatchPages.kt`：书源用 `startBrowserAwait` 打开的设置网页转到手机上操作。手表显示二维码，网页由应用自带的网页服务发出，手机点「保存到手表」后把改过的源代码传回，书源得到的内容与本机浏览器一致。普通网址直接给手机打开。
 - `WatchNotice.kt`：书源的长提示改成可滚动的页面。
@@ -37,8 +36,6 @@ scripts/watch-remote.sh                                   # 正式包
 scripts/watch-remote.sh :app:testAppWatchReleaseUnitTest --tests '*RoundPageGeometryTest'
 scripts/watch-emulator.sh start                           # 圆屏模拟器，用完 stop
 scripts/watch-release.sh "更新说明"                       # 发布到对象存储，应用内「检查更新」读取
-scripts/watch-web.sh                                      # 网页内核配套包（arm64、arm32）；加 X86 给模拟器用
-scripts/watch-web-release.sh "更新说明"                   # 发布配套包和 web.json
 ```
 
-版本号在 `watch.properties`，配套包的在 `watch-web/web.properties`。签名密钥只在构建服务器 `/root/legado-watch-signing`，丢失后无法覆盖安装升级，请自行备份。
+版本号在 `watch.properties`。签名密钥只在构建服务器 `/root/legado-watch-signing`，丢失后无法覆盖安装升级，请自行备份。

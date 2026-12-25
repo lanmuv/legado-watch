@@ -1,10 +1,13 @@
 package io.legado.app.watch
 
+import android.app.ActivityOptions
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -23,12 +26,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 import splitties.init.appCtx
 
 /**
- * 另外安装的网页内核（watch-web 工程）。内核在自己的进程里运行，这里绑定它的服务、提交网页、等结果。
- * 消息的约定与 watch-web 里的 Protocol.kt 相同，改动时两边一起改。
+ * 另外安装的「腕上浏览器」（单独的 watch-web 项目）提供的网页内核。内核在自己的进程里运行，
+ * 这里绑定它的服务、提交网页、等结果。消息的约定与那边的 Protocol.kt 相同，改动时两边一起改。
+ * 对方会核对这个应用的包名和签名，换签名或改包名时要在那边登记。
  */
 internal object WebEngine {
 
-    const val PACKAGE = "io.legado.app.watch.web"
+    const val PACKAGE = "com.wristweb"
 
     /** 能配合使用的最低版本 */
     private const val MIN_VERSION = 1L
@@ -111,9 +115,24 @@ internal object WebEngine {
 
     /** 在手表上显示网页。用户点「完成」返回结果，直接退出返回 null */
     suspend fun browse(context: Context, page: WebPage): WebResult? = submit(OPEN, page) { id, ready ->
-        withTimeoutOrNull(20_000) { ready.await() } ?: throw NoStackTraceException("网页内核启动超时")
-        context.startActivity(Intent().setClassName(PACKAGE, "$PACKAGE.PageActivity").putExtra(ID, id))
+        val answer = withTimeoutOrNull(20_000) { ready.await() } ?: throw NoStackTraceException("网页内核启动超时")
+        open(context, answer)
         waiting.getValue(id).await()
+    }
+
+    /** 显示网页的页面不对外开放，只能用内核给的 PendingIntent 打开 */
+    @Suppress("DEPRECATION")
+    private fun open(context: Context, answer: Bundle) {
+        val page = answer.getParcelable<PendingIntent>(PAGE) ?: throw NoStackTraceException("网页内核没有响应，请更新腕上浏览器")
+        // 安卓 14 起，启动别的应用给的页面要明确同意用自己的前台身份
+        val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ActivityOptions.makeBasic()
+                .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                .toBundle()
+        } else {
+            null
+        }
+        context.startIntentSender(page.intentSender, null, 0, 0, 0, options)
     }
 
     private var warm = false
@@ -123,7 +142,7 @@ internal object WebEngine {
         page: WebPage,
         wait: suspend (id: Int, ready: CompletableDeferred<Bundle>) -> Bundle,
     ): WebResult? {
-        if (!isReady()) throw NoStackTraceException("这个网页要用到网页内核，请到「设置 → 网页内核」里下载安装")
+        if (!isReady()) throw NoStackTraceException("这个网页要用到网页内核，请到「设置 → 腕上浏览器」里下载安装")
         val request = withContext(Dispatchers.IO) { bundle(page) }
         val answer = turn.withLock {
             withContext(Dispatchers.Main) {
@@ -209,6 +228,7 @@ internal object WebEngine {
     private const val CANCEL = 3
     private const val READY = 11
     private const val ID = "id"
+    private const val PAGE = "page"
     private const val URL = "url"
     private const val HTML = "html"
     private const val HEADERS = "headers"

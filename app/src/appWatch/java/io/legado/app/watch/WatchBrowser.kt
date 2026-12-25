@@ -236,7 +236,7 @@ class WatchBrowserActivity : AppCompatActivity() {
             if (current != null && current.error == null && !WatchMode.hasWebView(this@WatchBrowserActivity)) {
                 if (!engineReady) {
                     item {
-                        ItemCard("下载网页内核", "装上后就能在手表上打开网页", titleColor = WColors.accent) { overlays.push { WebEngineScreen() } }
+                        ItemCard("下载腕上浏览器", "装上后就能在手表上打开网页", titleColor = WColors.accent) { overlays.push { WebEngineScreen() } }
                     }
                 } else if (!current.isSettings) {
                     item { ItemCard("在手表上打开", titleColor = WColors.accent) { open(current) } }

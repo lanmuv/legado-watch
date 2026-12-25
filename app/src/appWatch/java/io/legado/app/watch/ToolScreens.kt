@@ -416,7 +416,7 @@ fun SettingsScreen() {
                 WebEngine.isReady() -> "已安装"
                 else -> "未安装，部分书源和登录要用"
             }
-            ItemCard("网页内核", state) { overlays.push { WebEngineScreen() } }
+            ItemCard("腕上浏览器", state) { overlays.push { WebEngineScreen() } }
         }
         item { Hint("基于 Legado Max，GPL-3.0 开源\ngithub.com/lanmuv/legado-watch") }
     }
@@ -432,13 +432,13 @@ private fun UpdateScreen() = PackageScreen(
     foot = { item { Hint("也可以在浏览器里下载：\n${WatchUpdater.latestApkUrl}") } },
 )
 
-/** 下载、更新和卸载网页内核 */
+/** 下载、更新和卸载腕上浏览器：它提供这个应用要用的网页内核，也能单独上网 */
 @Composable
 internal fun WebEngineScreen() {
     val activity = LocalContext.current.findActivity() as Activity
     val overlays = LocalOverlays.current
     PackageScreen(
-        title = "网页内核",
+        title = "腕上浏览器",
         packageName = WebEngine.PACKAGE,
         installed = WebEngine::installedVersion,
         check = WatchUpdater::checkWebEngine,
@@ -446,24 +446,18 @@ internal fun WebEngineScreen() {
             if (WatchMode.hasWebView(activity)) {
                 item { Hint("这块手表的系统自带网页组件，不需要安装", WColors.accent) }
             } else if (version == null) {
-                item { Hint("手表系统没有网页组件。装上网页内核后，需要网页的书源、网页登录、验证和订阅文章就能在手表上用了。") }
+                item { Hint("手表系统没有网页组件。装上腕上浏览器后，需要网页的书源、网页登录、验证和订阅文章就能在手表上用了，它也可以单独用来上网。") }
             } else {
                 item { Hint("已安装，不用网页时不占内存", Color.White) }
             }
         },
         foot = { version ->
             if (version != null) {
-                item {
-                    ItemCard("打开网址", titleColor = WColors.dim) {
-                        overlays.input(
-                            TextRequest("网址", "https://", ascii = true) { url ->
-                                if (url.length > "https://".length) WatchReaderUi.openWebPage(activity, url) { putExtra("url", url) }
-                            },
-                        )
-                    }
+                activity.packageManager.getLaunchIntentForPackage(WebEngine.PACKAGE)?.let { browser ->
+                    item { ItemCard("打开浏览器") { activity.startActivity(browser) } }
                 }
                 item {
-                    ItemCard("卸载", "可以腾出两百多兆空间", titleColor = WColors.error) {
+                    ItemCard("卸载", "可以腾出两百多兆空间，浏览器的收藏和历史也会删除", titleColor = WColors.error) {
                         activity.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${WebEngine.PACKAGE}")))
                     }
                 }

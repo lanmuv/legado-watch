@@ -10,13 +10,9 @@
     <!-- 卸载网页内核时用 -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
-    <!-- 网页内核（watch-web）只接受用同一个密钥签名的腕上阅读调用 -->
-    <permission
-        android:name="io.legado.app.watch.permission.WEB"
-        android:protectionLevel="signature" />
-    <uses-permission android:name="io.legado.app.watch.permission.WEB" />
+    <!-- 腕上浏览器：另外安装，提供网页内核 -->
     <queries>
-        <package android:name="io.legado.app.watch.web" />
+        <package android:name="com.wristweb" />
     </queries>
 
     <application>
