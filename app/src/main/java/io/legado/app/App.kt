@@ -105,7 +105,8 @@ class App : Application() {
         // 而 Room 首次访问会串行化建库/打开/迁移。单独起一个协程先把它开好，
         // 不和同一段初始化里的其它慢活（Cronet 预下载、Rhino 预热、通知渠道）排在同一条队列上，
         // 免得主线程稍后读到 appDb 时还要等初始化锁（冷启动与后台恢复的主要等待来源之一）。
-        Coroutine.async {
+        // 与上面的图标一样不能走 Coroutine.async：它先回主线程排队，要等第一帧画完才轮到
+        CoroutineScope(Dispatchers.IO).launch {
             runCatching { appDb.openHelper.writableDatabase }
         }
         Coroutine.async {
@@ -285,7 +286,7 @@ class App : Application() {
     }
 
     private fun initRhino() {
-        RhinoScriptEngine
+        RhinoScriptEngine.initialize()
         RhinoWrapFactory.register(BookSource::class.java, NativeBaseSource.factory)
         RhinoWrapFactory.register(RssSource::class.java, NativeBaseSource.factory)
         RhinoWrapFactory.register(HttpTTS::class.java, NativeBaseSource.factory)

@@ -95,6 +95,7 @@ fun showTextInput(activity: Activity, req: TextRequest) {
         }
     }
     dialog.setContentView(view)
+    dialog.window?.decorView?.tag = DialogWindows.OWN
     dialog.show()
 }
 

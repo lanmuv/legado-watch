@@ -32,8 +32,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.items
+import io.legado.app.exception.NoStackTraceException
 import io.legado.app.BuildConfig
 import io.legado.app.constant.AppPattern
 import io.legado.app.constant.PreferKey
@@ -407,13 +410,82 @@ fun SettingsScreen() {
         item {
             ItemCard("检查更新", "当前 ${BuildConfig.VERSION_NAME}") { overlays.push { UpdateScreen() } }
         }
+        item {
+            val state = when {
+                WatchMode.hasWebView(LocalContext.current) -> "系统自带"
+                WebEngine.isReady() -> "已安装"
+                else -> "未安装，部分书源和登录要用"
+            }
+            ItemCard("网页内核", state) { overlays.push { WebEngineScreen() } }
+        }
         item { Hint("基于 Legado Max，GPL-3.0 开源\ngithub.com/lanmuv/legado-watch") }
     }
 }
 
 @Composable
-private fun UpdateScreen() {
+private fun UpdateScreen() = PackageScreen(
+    title = "检查更新",
+    packageName = BuildConfig.APPLICATION_ID,
+    installed = { BuildConfig.VERSION_CODE.toLong() },
+    check = WatchUpdater::check,
+    head = { item { Hint("当前版本 ${BuildConfig.VERSION_NAME}") } },
+    foot = { item { Hint("也可以在浏览器里下载：\n${WatchUpdater.latestApkUrl}") } },
+)
+
+/** 下载、更新和卸载网页内核 */
+@Composable
+internal fun WebEngineScreen() {
     val activity = LocalContext.current.findActivity() as Activity
+    val overlays = LocalOverlays.current
+    PackageScreen(
+        title = "网页内核",
+        packageName = WebEngine.PACKAGE,
+        installed = WebEngine::installedVersion,
+        check = WatchUpdater::checkWebEngine,
+        head = { version ->
+            if (WatchMode.hasWebView(activity)) {
+                item { Hint("这块手表的系统自带网页组件，不需要安装", WColors.accent) }
+            } else if (version == null) {
+                item { Hint("手表系统没有网页组件。装上网页内核后，需要网页的书源、网页登录、验证和订阅文章就能在手表上用了。") }
+            } else {
+                item { Hint("已安装，不用网页时不占内存", Color.White) }
+            }
+        },
+        foot = { version ->
+            if (version != null) {
+                item {
+                    ItemCard("打开网址", titleColor = WColors.dim) {
+                        overlays.input(
+                            TextRequest("网址", "https://", ascii = true) { url ->
+                                if (url.length > "https://".length) WatchReaderUi.openWebPage(activity, url) { putExtra("url", url) }
+                            },
+                        )
+                    }
+                }
+                item {
+                    ItemCard("卸载", "可以腾出两百多兆空间", titleColor = WColors.error) {
+                        activity.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${WebEngine.PACKAGE}")))
+                    }
+                }
+            } else {
+                item { Hint("安装后约占 260 MB，建议连 Wi-Fi 下载") }
+            }
+        },
+    )
+}
+
+/** 一个可下载的安装包：查版本、下载、安装。[installed] 是已装的版本号，没装为 null */
+@Composable
+private fun PackageScreen(
+    title: String,
+    packageName: String,
+    installed: () -> Long?,
+    check: suspend () -> WatchUpdater.Release,
+    head: ScalingLazyListScope.(Long?) -> Unit,
+    foot: ScalingLazyListScope.(Long?) -> Unit,
+) {
+    val activity = LocalContext.current.findActivity() as Activity
+    val overlays = LocalOverlays.current
     val scope = rememberCoroutineScope()
     var attempt by remember { mutableIntStateOf(0) }
     var release by remember { mutableStateOf<WatchUpdater.Release?>(null) }
@@ -421,16 +493,28 @@ private fun UpdateScreen() {
     var percent by remember { mutableIntStateOf(-1) }
     var file by remember { mutableStateOf<File?>(null) }
     var needPermission by remember { mutableStateOf(false) }
+    var version by remember { mutableStateOf(installed()) }
 
     LaunchedEffect(attempt) {
         error = ""
         try {
-            release = WatchUpdater.check()
+            release = check().also { file = WatchUpdater.downloaded(activity, it) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             error = e.localizedMessage ?: "检查更新失败"
         }
+    }
+    // 从系统安装页面回来
+    LifecycleResumeEffect(Unit) {
+        version = installed()
+        val target = release
+        if (file != null && target != null && (version ?: 0) >= target.versionCode) {
+            WatchUpdater.clearDownloads(activity)
+            file = null
+            needPermission = false
+        }
+        onPauseOrDispose {}
     }
     // 下载时熄屏会断 Wi-Fi
     DisposableEffect(Unit) {
@@ -439,7 +523,12 @@ private fun UpdateScreen() {
     }
 
     fun install(apk: File) {
-        needPermission = !WatchUpdater.install(activity, apk)
+        error = ""
+        try {
+            needPermission = !WatchUpdater.install(activity, apk)
+        } catch (e: NoStackTraceException) {
+            error = e.localizedMessage.orEmpty()
+        }
     }
 
     fun download(target: WatchUpdater.Release) {
@@ -447,7 +536,9 @@ private fun UpdateScreen() {
         percent = 0
         scope.launch {
             try {
-                file = WatchUpdater.download(activity, target) { percent = it }.also(::install)
+                val apk = WatchUpdater.download(activity, target, packageName) { percent = it }
+                file = apk
+                install(apk)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -458,21 +549,23 @@ private fun UpdateScreen() {
         }
     }
 
-    Page("检查更新") {
+    Page(title) {
         val latest = release
         val apk = file
-        item { Hint("当前版本 ${BuildConfig.VERSION_NAME}") }
+        val current = version
+        head(current)
         if (error.isNotEmpty()) item { Hint(error, WColors.error) }
         when {
             latest == null && error.isEmpty() -> item { Hint("正在检查…") }
             latest == null -> item { ItemCard("重试", titleColor = WColors.accent) { attempt++ } }
-            !latest.isNewer -> item { Hint("已经是最新版", Color.White) }
+            current != null && latest.versionCode <= current -> item { Hint("已经是最新版", Color.White) }
             else -> {
-                item { Hint("新版本 ${latest.versionName}，${latest.size / 1024 / 1024} MB", Color.White) }
+                item { Hint("${if (current == null) "版本" else "新版本"} ${latest.versionName}，${latest.size / 1024 / 1024} MB", Color.White) }
                 item {
                     when {
                         percent >= 0 -> ActionButton("下载 $percent%", enabled = false) {}
                         apk != null -> ActionButton("安装") { install(apk) }
+                        WatchUpdater.hasPart(activity, latest) -> ActionButton("继续下载") { download(latest) }
                         else -> ActionButton("下载并安装") { download(latest) }
                     }
                 }
@@ -480,15 +573,28 @@ private fun UpdateScreen() {
                     item { Hint("先在系统页面里允许「安装未知应用」，回来再点一次安装。授权后应用可能会自己关掉，重新打开即可。", WColors.accent) }
                 }
                 if (latest.notes.isNotBlank()) item { Hint(latest.notes) }
+                item {
+                    ItemCard("装不上？", "用手机下载安装包", titleColor = WColors.dim) {
+                        overlays.push { PackageLinkScreen(WatchUpdater.downloadUrl(latest)) }
+                    }
+                }
             }
         }
-        item { Hint("也可以在浏览器里下载：\n${WatchUpdater.latestApkUrl}") }
+        foot(current)
     }
+}
+
+/** 有的手表不允许应用自己安装别的应用 */
+@Composable
+private fun PackageLinkScreen(url: String) = Page("用手机下载") {
+    item { QrCode(url) }
+    item { Hint("用手机扫码下载安装包，再用当初安装本应用的方法装到手表上") }
+    item { Hint(url) }
 }
 
 private val CROWN_SPEEDS = listOf(0 to "慢", 1 to "标准", 2 to "快")
 
-private val KEEP_LIGHT = listOf(
+internal val KEEP_LIGHT = listOf(
     "0" to "跟随系统",
     "60" to "1 分钟",
     "300" to "5 分钟",

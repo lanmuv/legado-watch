@@ -40,17 +40,17 @@ import io.legado.app.constant.EventBus
 import io.legado.app.constant.PageAnim
 import io.legado.app.data.appDb
 import io.legado.app.help.book.isLocal
+import io.legado.app.help.book.isLocalTxt
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.model.ReadBook
 import io.legado.app.service.BaseReadAloudService
-import io.legado.app.ui.book.changesource.ChangeBookSourceDialog
+import io.legado.app.ui.book.audio.AudioPlayActivity
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.utils.ChineseUtils
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.putPrefBoolean
-import io.legado.app.utils.showDialogFragment
 import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.launch
@@ -74,17 +74,40 @@ object WatchReaderUi : WatchUi {
     }
 
     override fun onDialogShown(dialog: Dialog) {
-        dialog.context.findActivity()?.let { LegacyScreenAdapter.fitDialog(it, dialog) }
+        val window = dialog.window ?: return
+        dialog.context.findActivity()?.let { LegacyScreenAdapter.fitDialog(it, window) }
+    }
+
+    override fun openContentSearch(activity: ReadBookActivity, word: String?) =
+        showPanel(activity) { close -> ContentSearchScreen(activity, word, close) }
+
+    override fun onAudioCreated(activity: AudioPlayActivity) {
+        val view = ComposeView(activity).apply {
+            setContent {
+                WatchTheme {
+                    val overlays = remember { Overlays() }
+                    OverlayHost(overlays) {
+                        SwipeToClose(enabled = overlays.isEmpty, onClose = activity::finish) { AudioScreen(activity) }
+                    }
+                }
+            }
+        }
+        activity.findViewById<ViewGroup>(android.R.id.content).addView(view, MATCH)
     }
 
     override fun openWebPage(context: Context, url: String, config: Intent.() -> Unit): Boolean {
         // 有网页组件时普通网址照常打开；书源的设置页在圆屏上难点，先让用户选
         if (WatchMode.hasWebView(context) && !url.startsWith("data:", true)) return false
-        context.startActivity(
-            Intent(context, WatchBrowserActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply(config),
-        )
+        // 网页内容直接放在参数里，太大时系统会拒绝
+        runCatching {
+            context.startActivity(
+                Intent(context, WatchBrowserActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply(config),
+            )
+        }.onFailure { context.toastOnUi("网页内容太大，打不开") }
         return true
     }
+
+    override suspend fun renderWeb(page: WebPage, timeout: Long): WebResult = WebEngine.render(page, timeout)
 
     override fun serveWeb(session: IHTTPSession): Response? = WatchPages.serve(session)
 
@@ -98,7 +121,10 @@ object WatchReaderUi : WatchUi {
         return true
     }
 
-    override fun showReadMenu(activity: ReadBookActivity) {
+    override fun showReadMenu(activity: ReadBookActivity) = showPanel(activity) { close -> ReaderMenu(activity, close) }
+
+    /** 盖在正文上的整页内容，右滑关闭 */
+    private fun showPanel(activity: ReadBookActivity, content: @Composable (close: () -> Unit) -> Unit) {
         val root = activity.contentView
         if (root.findViewWithTag<View>(MENU_TAG) != null) return
         val view = ComposeView(activity).apply {
@@ -120,7 +146,7 @@ object WatchReaderUi : WatchUi {
                 OverlayHost(overlays) {
                     BackHandler(enabled = overlays.isEmpty) { close() }
                     SwipeToClose(enabled = overlays.isEmpty, onClose = ::close) {
-                        ReaderMenu(activity, ::close)
+                        content(::close)
                     }
                 }
             }
@@ -233,6 +259,7 @@ private fun ReaderMenu(activity: ReadBookActivity, close: () -> Unit) {
             val total = ReadBook.simulatedChapterSize
             Hint(if (total > 0) "$chapterTitle\n${ReadBook.durChapterIndex + 1} / $total 章" else chapterTitle)
         }
+        if (activity.isShowingSearchResult) searchResultItems(activity, overlays, close)
         item {
             ButtonRow {
                 RoundButton(Icons.Rounded.SkipPrevious, "上一章", label = "上一章") {
@@ -415,8 +442,12 @@ private fun ReaderMenu(activity: ReadBookActivity, close: () -> Unit) {
         if (book != null && !book.isLocal) {
             item {
                 ItemCard("换源", ReadBook.bookSource?.bookSourceName ?: "没有书源") {
-                    close()
-                    activity.showDialogFragment(ChangeBookSourceDialog(book.name, book.author))
+                    overlays.push { closeSources ->
+                        ChangeSourceScreen(book, closeSources) { source, newBook, toc ->
+                            close()
+                            activity.changeTo(source, newBook, toc)
+                        }
+                    }
                 }
             }
             item {
@@ -428,6 +459,13 @@ private fun ReaderMenu(activity: ReadBookActivity, close: () -> Unit) {
                 ItemCard("重新加载本章") {
                     close()
                     postEvent(EventBus.REFRESH_BOOK_CONTENT, true)
+                }
+            }
+        }
+        if (book != null && book.isLocalTxt) {
+            item {
+                ItemCard("目录规则", "章节分得不对时换一条") {
+                    overlays.push { TocRuleScreen(activity) { close() } }
                 }
             }
         }
@@ -464,9 +502,8 @@ private fun ReaderMenu(activity: ReadBookActivity, close: () -> Unit) {
             }
         }
         item {
-            ItemCard("更多设置", "手机版的完整选项") {
-                close()
-                activity.showMoreSetting()
+            ItemCard("更多设置", "排版、选字、动画、按键") {
+                overlays.push { ReaderSettingsScreen(activity) { close() } }
             }
         }
         item {

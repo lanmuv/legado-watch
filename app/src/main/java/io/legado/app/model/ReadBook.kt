@@ -693,7 +693,8 @@ object ReadBook : CoroutineScope by MainScope() {
         success: (() -> Unit)? = null
     ) {
         Coroutine.async {
-            val book = book!!
+            // 冷启动时界面可能先于书籍数据就绪，读出书籍后会再次加载
+            val book = book ?: return@async
             val chapter = appDb.bookChapterDao.getChapter(book.bookUrl, index)
                 ?: return@async
             if (addLoading(index, forceReload)) {

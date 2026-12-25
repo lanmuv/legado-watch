@@ -82,6 +82,7 @@ import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.ScalingLazyListState
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -197,7 +198,12 @@ fun SwipeToClose(
                         settling?.cancel()
                         settling = scope.launch {
                             animate(offset, if (closing) width else 0f, animationSpec = tween(160)) { value, _ -> offset = value }
-                            if (closing) close()
+                            if (closing) {
+                                close()
+                                // 关闭可能被拦下来（例如先问要不要加入书架），页面还在就移回来
+                                delay(500)
+                                offset = 0f
+                            }
                         }
                     },
                 ),

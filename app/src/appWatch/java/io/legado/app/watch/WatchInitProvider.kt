@@ -20,6 +20,7 @@ class WatchInitProvider : ContentProvider() {
         skipPhoneHelp(ctx)
         WatchMode.ui = WatchReaderUi
         (ctx.applicationContext as? Application)?.registerActivityLifecycleCallbacks(LegacyScreenAdapter)
+        LegacyScreenAdapter.watchDialogs()
         return true
     }
 

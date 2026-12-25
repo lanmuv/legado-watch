@@ -1,0 +1,18 @@
+# 安装后让系统提前编译这些代码（手表充电空闲时完成），打开应用和翻页不用再等边运行边编译。
+# 格式见 https://developer.android.com/topic/performance/baselineprofiles ，AndroidX 各库自带的规则会自动合并进来。
+HSPLio/legado/app/App;->**(**)**
+HSPLio/legado/app/base/**->**(**)**
+HSPLio/legado/app/watch/**->**(**)**
+HSPLio/legado/app/data/**->**(**)**
+HSPLio/legado/app/help/book/**->**(**)**
+HSPLio/legado/app/help/config/**->**(**)**
+HSPLio/legado/app/help/coroutine/**->**(**)**
+HSPLio/legado/app/model/ReadBook**->**(**)**
+HSPLio/legado/app/ui/book/read/ReadBook**->**(**)**
+HSPLio/legado/app/ui/book/read/page/**->**(**)**
+HSPLandroidx/wear/compose/foundation/**->**(**)**
+Lio/legado/app/App;
+Lio/legado/app/base/**;
+Lio/legado/app/watch/**;
+Lio/legado/app/help/config/**;
+Lio/legado/app/ui/book/read/page/**;

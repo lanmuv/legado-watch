@@ -2,7 +2,6 @@ package io.legado.app.watch
 
 import android.app.Activity
 import android.app.Application
-import android.app.Dialog
 import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
@@ -24,6 +23,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
 import androidx.recyclerview.widget.RecyclerView
 import io.legado.app.base.BaseActivity
+import io.legado.app.ui.book.audio.AudioPlayActivity
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.book.manga.ReadMangaActivity
 import io.legado.app.ui.book.read.page.entities.PageDirection
@@ -50,7 +50,7 @@ object LegacyScreenAdapter : Application.ActivityLifecycleCallbacks {
     override fun onActivityStarted(activity: Activity) {
         // 全屏内容自己处理圆屏，不缩进
         if (activity is WatchActivity || activity is WatchBrowserActivity || activity is ReadBookActivity ||
-            activity is ReadMangaActivity || activity is VideoPlayerActivity
+            activity is ReadMangaActivity || activity is VideoPlayerActivity || activity is AudioPlayActivity
         ) {
             return
         }
@@ -98,16 +98,23 @@ object LegacyScreenAdapter : Application.ActivityLifecycleCallbacks {
             val activity = f.requireActivity()
             if (f is SourceLoginDialog && isRoundWindow(activity)) {
                 WatchLogin.adapt(activity, f)
-                attachCallback(activity, dialog)
+                dialog.window?.let { attachCallback(activity, it) }
             } else {
-                fitDialog(activity, dialog)
+                dialog.window?.let { fitDialog(activity, it) }
             }
         }
     }
 
+    /** 接管之后弹出的所有弹窗 */
+    fun watchDialogs() = DialogWindows.watch { window ->
+        // 已经接过的（登录页、长提示等自己调过尺寸的）不再动
+        if (window.callback is CrownCallback) return@watch
+        val activity = window.context.findActivity() ?: foreground ?: return@watch
+        if (!activity.isFinishing && !activity.isDestroyed) fitDialog(activity, window)
+    }
+
     /** 把弹窗限制在圆内、压暗背景，并接上表冠 */
-    fun fitDialog(activity: Activity, dialog: Dialog) {
-        val window = dialog.window ?: return
+    fun fitDialog(activity: Activity, window: Window) {
         if (!isRoundWindow(activity)) return
         val metrics = activity.resources.displayMetrics
         val maxWidth = (metrics.widthPixels * 0.82f).toInt()
@@ -127,24 +134,22 @@ object LegacyScreenAdapter : Application.ActivityLifecycleCallbacks {
         decor.post {
             if (decor.height > maxHeight) window.setLayout(window.attributes.width, maxHeight)
         }
-        attachCallback(activity, dialog)
+        attachCallback(activity, window)
     }
 
-    fun attachCallback(activity: Activity, dialog: Dialog) {
-        val window = dialog.window ?: return
-        if (window.callback !is CrownCallback) {
-            window.callback = CrownCallback(activity, window.callback, dialog)
-        }
+    fun attachCallback(activity: Activity, window: Window) {
+        val base = window.callback ?: return
+        if (base !is CrownCallback) window.callback = CrownCallback(activity, base, window)
     }
 
     /** 在窗口层截获表冠和右滑返回 */
     private class CrownCallback(
         private val activity: Activity,
         private val base: Window.Callback,
-        private val dialog: Dialog? = null,
+        dialog: Window? = null,
     ) : Window.Callback by base {
 
-        private val root: View? = dialog?.window?.decorView
+        private val root: View? = dialog?.decorView
         private val swipe = SwipeBack(activity, dialog)
 
         private var pageAccumulated = 0f

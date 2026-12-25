@@ -53,7 +53,15 @@ class WebViewLoginFragment : BaseFragment(R.layout.fragment_web_view_login) {
 
     override fun onFragmentCreated(view: View, savedInstanceState: Bundle?) {
         setSupportToolbar(binding.titleBar.toolbar)
-        if (WatchMode.webViewMissing(requireContext())) {
+        val loginUrl = viewModel.source?.let { source ->
+            source.loginUrl?.let { NetworkUtils.getAbsoluteURL(source.getKey(), it) }
+        }
+        val missing = WatchMode.webViewMissing(requireContext(), loginUrl) {
+            putExtra("title", viewModel.source?.getTag())
+            putExtra("loginKey", viewModel.source?.getKey())
+            putExtra("headers", HashMap(viewModel.headerMap))
+        }
+        if (missing) {
             activity?.finish()
             return
         }

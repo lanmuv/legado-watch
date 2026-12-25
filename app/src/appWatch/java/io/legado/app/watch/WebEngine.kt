@@ -1,0 +1,227 @@
+package io.legado.app.watch
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.os.SharedMemory
+import android.system.OsConstants
+import io.legado.app.exception.NoStackTraceException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import splitties.init.appCtx
+
+/**
+ * 另外安装的网页内核（watch-web 工程）。内核在自己的进程里运行，这里绑定它的服务、提交网页、等结果。
+ * 消息的约定与 watch-web 里的 Protocol.kt 相同，改动时两边一起改。
+ */
+internal object WebEngine {
+
+    const val PACKAGE = "io.legado.app.watch.web"
+
+    /** 能配合使用的最低版本 */
+    private const val MIN_VERSION = 1L
+
+    /** 没装或者不是同一个开发者的包时返回 null */
+    fun installedVersion(): Long? {
+        val pm = appCtx.packageManager
+        if (pm.checkSignatures(appCtx.packageName, PACKAGE) != PackageManager.SIGNATURE_MATCH) return null
+        return runCatching { pm.getPackageInfo(PACKAGE, 0).longVersionCode }.getOrNull()
+    }
+
+    fun isReady() = (installedVersion() ?: 0) >= MIN_VERSION
+
+    private val main = Handler(Looper.getMainLooper())
+    private val waiting = HashMap<Int, CompletableDeferred<Bundle>>()
+    private var link: Link? = null
+    private var nextId = 0
+
+    /** 内核一次只处理一个网页：手表内存放不下几个。排队的时间不算进各自的超时 */
+    private val turn = Mutex()
+
+    private val receiver = Messenger(
+        Handler(Looper.getMainLooper()) { message ->
+            val data = message.data
+            val key = data.getInt(ID)
+            waiting.remove(if (message.what == READY) -key else key)?.complete(data)
+            true
+        },
+    )
+
+    private class Link : ServiceConnection {
+        val remote = CompletableDeferred<Messenger>()
+
+        override fun onServiceConnected(name: ComponentName, service: IBinder) {
+            remote.complete(Messenger(service))
+        }
+
+        override fun onServiceDisconnected(name: ComponentName) = drop("网页内核退出了，可能是内存不够")
+        override fun onBindingDied(name: ComponentName) = drop("网页内核退出了")
+        override fun onNullBinding(name: ComponentName) = drop("网页内核没有响应")
+
+        fun drop(reason: String) {
+            if (link !== this) return
+            link = null
+            runCatching { appCtx.unbindService(this) }
+            val error = NoStackTraceException(reason)
+            remote.completeExceptionally(error)
+            val lost = waiting.values.toList()
+            waiting.clear()
+            lost.forEach { it.completeExceptionally(error) }
+        }
+    }
+
+    private val release = Runnable {
+        link?.let {
+            link = null
+            runCatching { appCtx.unbindService(it) }
+        }
+    }
+
+    private suspend fun connect(): Messenger {
+        main.removeCallbacks(release)
+        val current = link ?: Link().also {
+            link = it
+            warm = false
+            val intent = Intent().setClassName(PACKAGE, "$PACKAGE.WebService")
+            val bound = runCatching { appCtx.bindService(intent, it, Context.BIND_AUTO_CREATE) }.getOrDefault(false)
+            if (!bound) it.drop("网页内核启动不了，请重新安装")
+        }
+        return withTimeoutOrNull(20_000) { current.remote.await() } ?: throw NoStackTraceException("网页内核启动超时")
+    }
+
+    /** 后台打开网页，返回脚本的结果 */
+    suspend fun render(page: WebPage, timeout: Long): WebResult = submit(RENDER, page) { id, _ ->
+        // 内核刚启动时手表上要好几秒，不算在书源给的时间里
+        val answer = withTimeoutOrNull(timeout + if (warm) 0 else 20_000) { waiting.getValue(id).await() }
+        warm = true
+        answer ?: throw NoStackTraceException("网页加载超时")
+    } ?: throw NoStackTraceException("网页没有打开")
+
+    /** 在手表上显示网页。用户点「完成」返回结果，直接退出返回 null */
+    suspend fun browse(context: Context, page: WebPage): WebResult? = submit(OPEN, page) { id, ready ->
+        withTimeoutOrNull(20_000) { ready.await() } ?: throw NoStackTraceException("网页内核启动超时")
+        context.startActivity(Intent().setClassName(PACKAGE, "$PACKAGE.PageActivity").putExtra(ID, id))
+        waiting.getValue(id).await()
+    }
+
+    private var warm = false
+
+    private suspend fun submit(
+        what: Int,
+        page: WebPage,
+        wait: suspend (id: Int, ready: CompletableDeferred<Bundle>) -> Bundle,
+    ): WebResult? {
+        if (!isReady()) throw NoStackTraceException("这个网页要用到网页内核，请到「设置 → 网页内核」里下载安装")
+        val request = withContext(Dispatchers.IO) { bundle(page) }
+        val answer = turn.withLock {
+            withContext(Dispatchers.Main) {
+                val remote = connect()
+                val id = ++nextId
+                val ready = CompletableDeferred<Bundle>()
+                waiting[-id] = ready
+                waiting[id] = CompletableDeferred()
+                try {
+                    request.putInt(ID, id)
+                    remote.send(Message.obtain(null, what).apply { data = request; replyTo = receiver })
+                    wait(id, ready)
+                } finally {
+                    waiting.remove(-id)
+                    if (waiting.remove(id) != null) {
+                        val cancel = Message.obtain(null, CANCEL).apply { data = Bundle().apply { putInt(ID, id) } }
+                        runCatching { remote.send(cancel) }
+                    }
+                    main.removeCallbacks(release)
+                    main.postDelayed(release, IDLE)
+                }
+            }
+        }
+        return withContext(Dispatchers.IO) { parse(answer) }
+    }
+
+    private fun parse(data: Bundle): WebResult? {
+        when (val error = data.getString(ERROR)) {
+            null -> Unit
+            CANCELLED -> return null
+            else -> throw NoStackTraceException(error)
+        }
+        return WebResult(
+            url = data.getString(URL).orEmpty(),
+            body = data.takeText(BODY).orEmpty(),
+            cookies = data.getString(COOKIES),
+            redirected = data.getBoolean(REDIRECTED),
+        )
+    }
+
+    private fun bundle(page: WebPage) = Bundle().apply {
+        putString(URL, page.url)
+        putText(HTML, page.html)
+        putBundle(HEADERS, Bundle().apply { page.plainHeaders.forEach { (key, value) -> putString(key, value) } })
+        putString(USER_AGENT, page.userAgent)
+        putString(COOKIES, page.cookies)
+        putString(COOKIE_DOMAIN, page.cookieDomain)
+        putText(JS, page.js)
+        putLong(DELAY, page.delay)
+        putString(SOURCE_REGEX, page.sourceRegex)
+        putString(OVERRIDE_REGEX, page.overrideRegex)
+        putString(TITLE, page.title)
+    }
+
+    /** 网页源码可能有几兆，超过进程间一次能传的大小，所以放进共享内存 */
+    private fun Bundle.putText(key: String, text: String?) {
+        val bytes = text?.toByteArray() ?: return
+        val memory = SharedMemory.create(null, bytes.size + 1)
+        val buffer = memory.mapReadWrite()
+        buffer.put(bytes)
+        SharedMemory.unmap(buffer)
+        memory.setProtect(OsConstants.PROT_READ)
+        putParcelable(key, memory)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun Bundle.takeText(key: String): String? {
+        classLoader = SharedMemory::class.java.classLoader
+        return getParcelable<SharedMemory>(key)?.use {
+            val buffer = it.mapReadOnly()
+            val bytes = ByteArray(it.size - 1)
+            buffer.get(bytes)
+            SharedMemory.unmap(buffer)
+            String(bytes)
+        }
+    }
+
+    /** 这么久没有网页要打开就断开，内核随后自己退出，把内存还给系统 */
+    private const val IDLE = 20_000L
+
+    private const val RENDER = 1
+    private const val OPEN = 2
+    private const val CANCEL = 3
+    private const val READY = 11
+    private const val ID = "id"
+    private const val URL = "url"
+    private const val HTML = "html"
+    private const val HEADERS = "headers"
+    private const val USER_AGENT = "ua"
+    private const val COOKIES = "cookies"
+    private const val COOKIE_DOMAIN = "cookieDomain"
+    private const val JS = "js"
+    private const val DELAY = "delay"
+    private const val SOURCE_REGEX = "sourceRegex"
+    private const val OVERRIDE_REGEX = "overrideRegex"
+    private const val TITLE = "title"
+    private const val BODY = "body"
+    private const val ERROR = "error"
+    private const val REDIRECTED = "redirected"
+    private const val CANCELLED = "cancelled"
+}

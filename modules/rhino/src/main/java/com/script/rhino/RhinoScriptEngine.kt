@@ -293,6 +293,9 @@ object RhinoScriptEngine {
     }
 
     init {
+        // Rhino 的 Context 与 ScriptRuntime 的静态初始化互相依赖，两个线程各从一头开始就会永久死锁
+        // （冷启动时预热与加载正文同时进行，正文一直停在「加载数据中」）。所有入口都先从 Context 开始。
+        Context.getCurrentContext()
         ContextFactory.initGlobal(object : ContextFactory() {
 
             override fun makeContext(): Context {

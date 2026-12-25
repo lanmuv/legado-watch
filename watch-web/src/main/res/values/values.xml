@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">腕上阅读网页内核</string>
+    <style name="WebTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <!-- 网页里常要左右拖动，不能让系统的右滑把页面关掉 -->
+        <item name="android:windowSwipeToDismiss">false</item>
+    </style>
+</resources>

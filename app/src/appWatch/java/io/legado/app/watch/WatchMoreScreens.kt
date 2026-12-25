@@ -41,7 +41,6 @@ import io.legado.app.help.storage.Backup
 import io.legado.app.help.storage.Restore
 import io.legado.app.model.ReadAloud
 import io.legado.app.ui.about.AboutActivity
-import io.legado.app.ui.about.AppLogDialog
 import io.legado.app.ui.autoTask.AutoTaskActivity
 import io.legado.app.ui.book.cache.CacheActivity
 import io.legado.app.ui.book.explore.ExploreShowViewModel
@@ -73,7 +72,6 @@ import io.legado.app.ui.source.recycle.SourceRecycleBinActivity
 import io.legado.app.utils.getPrefString
 import io.legado.app.utils.openUrl
 import io.legado.app.utils.putPrefString
-import io.legado.app.utils.showDialogFragment
 import io.legado.app.utils.startActivityForBook
 import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.CancellationException
@@ -675,7 +673,7 @@ internal fun MoreScreen() {
         item { ItemCard("封面") { activity.openConfig(ConfigTag.COVER_CONFIG) } }
         item { ItemCard("精准管理") { activity.openConfig(ConfigTag.PRECISE_MANAGE) } }
         item { ItemCard("文件管理") { activity.open<FileManageActivity>() } }
-        item { ItemCard("运行日志") { activity.showDialogFragment(AppLogDialog()) } }
+        item { ItemCard("运行日志") { overlays.push { LogScreen() } } }
         item { ItemCard("关于 Legado Max") { activity.open<AboutActivity>() } }
         item { ItemCard("手机版主界面") { activity.open<MainActivity>() } }
     }

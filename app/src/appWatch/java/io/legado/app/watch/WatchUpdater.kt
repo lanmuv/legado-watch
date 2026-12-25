@@ -3,18 +3,24 @@ package io.legado.app.watch
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import io.legado.app.BuildConfig
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.http.okHttpClient
 import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 
 /** 应用内更新：读取对象存储上公开的 latest.json，下载安装包后调起系统安装 */
 object WatchUpdater {
@@ -26,107 +32,199 @@ object WatchUpdater {
         val sha256: String,
         val size: Long,
         val notes: String,
-    ) {
-        val isNewer get() = versionCode > BuildConfig.VERSION_CODE
-    }
+    )
 
     val latestApkUrl get() = BuildConfig.WATCH_UPDATE_BASE + "latest.apk"
 
+    /** 网页内核的清单：每种架构一个安装包，取手表优先支持的那个 */
+    suspend fun checkWebEngine(): Release = withContext(IO) {
+        val json = fetchJson("web.json")
+        val files = json.getJSONObject("files")
+        val abi = Build.SUPPORTED_ABIS.firstOrNull { files.has(it) }
+            ?: throw NoStackTraceException("没有适合这块手表处理器的网页内核")
+        val file = files.getJSONObject(abi)
+        Release(
+            versionCode = json.getLong("versionCode"),
+            versionName = json.getString("versionName"),
+            apk = file.getString("apk"),
+            sha256 = file.getString("sha256"),
+            size = file.getLong("size"),
+            notes = json.optString("notes"),
+        )
+    }
+
+    private fun fetchJson(name: String): JSONObject {
+        val request = Request.Builder()
+            .url(BuildConfig.WATCH_UPDATE_BASE + name + "?t=${System.currentTimeMillis()}")
+            .build()
+        return okHttpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw NoStackTraceException("读取版本信息失败 HTTP ${response.code}")
+            JSONObject(response.body.string())
+        }
+    }
+
     /** 安装包大小上限：防止错误的清单把手表存储写满 */
     private const val MAX_APK_BYTES = 150L * 1024 * 1024
+    private const val DIR = "updates"
     private val SHA256_HEX = Regex("^[0-9a-fA-F]{64}$")
     private val APK_NAME = Regex("^[A-Za-z0-9._-]+\\.apk$")
 
     suspend fun check(): Release = withContext(IO) {
-        val request = Request.Builder()
-            .url(BuildConfig.WATCH_UPDATE_BASE + "latest.json?t=${System.currentTimeMillis()}")
-            .build()
-        okHttpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw NoStackTraceException("检查更新失败 HTTP ${response.code}")
-            val json = JSONObject(response.body.string())
-            Release(
-                versionCode = json.getLong("versionCode"),
-                versionName = json.getString("versionName"),
-                apk = json.getString("apk"),
-                sha256 = json.getString("sha256"),
-                size = json.getLong("size"),
-                notes = json.optString("notes"),
-            )
-        }
+        val json = fetchJson("latest.json")
+        Release(
+            versionCode = json.getLong("versionCode"),
+            versionName = json.getString("versionName"),
+            apk = json.getString("apk"),
+            sha256 = json.getString("sha256"),
+            size = json.getLong("size"),
+            notes = json.optString("notes"),
+        )
     }
 
-    suspend fun download(ctx: Context, release: Release, onProgress: (Int) -> Unit): File = withContext(IO) {
+    private fun target(ctx: Context, release: Release) = File(File(ctx.cacheDir, DIR), release.apk)
+
+    /** 没下完的部分按校验值命名，换了版本不会接错 */
+    private fun part(ctx: Context, release: Release) = File(File(ctx.cacheDir, DIR), release.sha256.take(16) + ".part")
+
+    /** 以前下载好、还没安装的包 */
+    fun downloaded(ctx: Context, release: Release): File? = target(ctx, release).takeIf { it.length() == release.size }
+
+    fun hasPart(ctx: Context, release: Release) = part(ctx, release).length() > 0
+
+    /** 下载并校验。中途断开会自动接着下，仍然失败时保留已下载的部分，下次继续 */
+    suspend fun download(ctx: Context, release: Release, packageName: String, onProgress: (Int) -> Unit): File = withContext(IO) {
         // 没有合法校验值的安装包一律不装
         if (!SHA256_HEX.matches(release.sha256)) throw NoStackTraceException("更新信息缺少校验值，暂不能更新")
         if (!APK_NAME.matches(release.apk)) throw NoStackTraceException("更新信息里的安装包名无效")
         if (release.size !in 1..MAX_APK_BYTES) throw NoStackTraceException("安装包大小异常")
-        val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
-        val file = File(dir, release.apk)
-        try {
-            val sha = fetch(release, file, onProgress)
-            if (!sha.equals(release.sha256, ignoreCase = true) || file.length() != release.size) {
-                throw NoStackTraceException("安装包校验失败，请重试")
+        val file = target(ctx, release)
+        val part = part(ctx, release)
+        val dir = File(ctx.cacheDir, DIR).apply { mkdirs() }
+        dir.listFiles()?.forEach { if (it != part) it.delete() }
+        // 安装时系统还要复制一份并解开
+        val need = release.size * 4 - part.length()
+        if (dir.usableSpace < need) throw NoStackTraceException("手表空间不够，先腾出 ${need / 1024 / 1024} MB")
+        fetchAll(BuildConfig.WATCH_UPDATE_BASE + release.apk, part, release.size, onProgress)
+        if (!sha256(part).equals(release.sha256, ignoreCase = true)) {
+            part.delete()
+            throw NoStackTraceException("安装包校验失败，请重试")
+        }
+        // 防止清单和安装包不一致，装完又提示更新
+        val info = ctx.packageManager.getPackageArchiveInfo(part.path, 0)
+        if (info == null || info.packageName != packageName || info.longVersionCode != release.versionCode) {
+            part.delete()
+            throw NoStackTraceException("安装包与清单不匹配")
+        }
+        if (!part.renameTo(file)) throw NoStackTraceException("保存安装包失败")
+        file
+    }
+
+    /** 删掉下载过的安装包 */
+    fun clearDownloads(ctx: Context) {
+        File(ctx.cacheDir, DIR).listFiles()?.forEach { it.delete() }
+    }
+
+    /** 公共客户端限定整个请求 60 秒内完成，手表网速慢时几十兆下不完。断网时连接不会报错，15 秒没数据就重连 */
+    private val client by lazy {
+        okHttpClient.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+    }
+
+    /** 把 [url] 下载到 [part]，已有的部分不重复下。连续几次一点都没下到才算失败 */
+    internal suspend fun fetchAll(
+        url: String,
+        part: File,
+        size: Long,
+        onProgress: (Int) -> Unit,
+        retryDelay: Long = 2_000,
+        client: OkHttpClient = this.client,
+    ) = withContext(IO) {
+        var failures = 0
+        while (part.length() != size) {
+            val before = part.length()
+            try {
+                fetch(client, url, part, size, onProgress)
+                // 连接正常结束但没给全，也按断开处理
+                if (part.length() < size) throw IOException("连接提前结束")
+            } catch (e: IOException) {
+                ensureActive()
+                failures = if (part.length() > before) 1 else failures + 1
+                if (failures > 3) throw NoStackTraceException("网络断开了，已下载的部分会保留，再点一次继续")
+                delay(retryDelay * failures)
             }
-            // 防止清单和安装包不一致，装完又提示更新
-            val info = ctx.packageManager.getPackageArchiveInfo(file.path, 0)
-            if (info == null || info.packageName != ctx.packageName || info.longVersionCode != release.versionCode) {
-                throw NoStackTraceException("安装包与本应用不匹配")
-            }
-            file
-        } catch (e: Throwable) {
-            file.delete()
-            throw e
         }
     }
 
-    /** 下载到 [file]，返回内容的 SHA-256 */
-    private suspend fun fetch(release: Release, file: File, onProgress: (Int) -> Unit): String = withContext(IO) {
-        val request = Request.Builder().url(BuildConfig.WATCH_UPDATE_BASE + release.apk).build()
-        okHttpClient.newCall(request).execute().use { response ->
+    private suspend fun fetch(client: OkHttpClient, url: String, part: File, size: Long, onProgress: (Int) -> Unit) = withContext(IO) {
+        if (part.length() > size) part.delete()
+        val start = part.length()
+        val request = Request.Builder().url(url).header("Accept-Encoding", "identity")
+        if (start > 0) request.header("Range", "bytes=$start-")
+        client.newCall(request.build()).execute().use { response ->
             if (!response.isSuccessful) throw NoStackTraceException("下载失败 HTTP ${response.code}")
-            val digest = MessageDigest.getInstance("SHA-256")
-            response.body.byteStream().use { input ->
-                file.outputStream().use { output ->
-                    val buffer = ByteArray(32 * 1024)
-                    var read = 0L
-                    var lastPercent = -1
-                    while (true) {
-                        ensureActive()
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        read += n
-                        if (read > release.size) throw NoStackTraceException("安装包大小与清单不符")
-                        output.write(buffer, 0, n)
-                        digest.update(buffer, 0, n)
-                        val percent = (read * 100 / release.size).toInt()
-                        if (percent != lastPercent) {
-                            lastPercent = percent
-                            onProgress(percent)
-                        }
+            // 服务器不支持续传时会从头给
+            val resumed = response.code == 206
+            var read = if (resumed) start else 0L
+            var lastPercent = -1
+            FileOutputStream(part, resumed).use { output ->
+                val input = response.body.byteStream()
+                val buffer = ByteArray(32 * 1024)
+                while (true) {
+                    ensureActive()
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    read += n
+                    if (read > size) {
+                        output.close()
+                        part.delete()
+                        throw NoStackTraceException("安装包大小与清单不符")
+                    }
+                    output.write(buffer, 0, n)
+                    val percent = (read * 100 / size).toInt()
+                    if (percent != lastPercent) {
+                        lastPercent = percent
+                        onProgress(percent)
                     }
                 }
             }
-            digest.digest().joinToString("") { "%02x".format(it) }
         }
     }
 
-    /** 调起系统安装器；没有「安装未知应用」权限时先跳到授权页并返回 false */
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * 调起系统安装器；没有「安装未知应用」权限时先跳到授权页并返回 false。
+     * 有的手表没有授权页，直接交给安装器，由它自己询问。
+     */
     fun install(ctx: Context, file: File): Boolean {
         if (!ctx.packageManager.canRequestPackageInstalls()) {
-            runCatching {
+            val asked = runCatching {
                 ctx.startActivity(
                     Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")),
                 )
-            }
-            return false
+            }.isSuccess
+            if (asked) return false
         }
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileProvider", file)
-        ctx.startActivity(
-            Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-        )
+        runCatching {
+            ctx.startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+            )
+        }.onFailure { throw NoStackTraceException("手表系统不让应用安装别的应用，请用下面的办法安装") }
         return true
     }
+
+    fun downloadUrl(release: Release) = BuildConfig.WATCH_UPDATE_BASE + release.apk
 }

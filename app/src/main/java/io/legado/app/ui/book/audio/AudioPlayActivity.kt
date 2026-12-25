@@ -64,6 +64,7 @@ import io.legado.app.ui.book.audio.SliderPopup.Companion.TIMER
 import io.legado.app.model.SourceCallBack
 import io.legado.app.model.login.isLoginUiV2
 import io.legado.app.utils.gone
+import io.legado.app.watch.WatchMode
 
 /**
  * 音频播放
@@ -119,6 +120,7 @@ class AudioPlayActivity :
             initListener()
         }
         initView()
+        WatchMode.ui?.onAudioCreated(this)
     }
 
     override fun onCompatCreateOptionsMenu(menu: Menu): Boolean {

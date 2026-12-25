@@ -7,6 +7,18 @@
         android:required="false" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- 卸载网页内核时用 -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
+    <!-- 网页内核（watch-web）只接受用同一个密钥签名的腕上阅读调用 -->
+    <permission
+        android:name="io.legado.app.watch.permission.WEB"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="io.legado.app.watch.permission.WEB" />
+    <queries>
+        <package android:name="io.legado.app.watch.web" />
+    </queries>
+
     <application>
         <!-- 不依赖手机端配套应用 -->
         <meta-data
@@ -20,11 +32,14 @@
             tools:replace="android:exported">
             <intent-filter tools:node="removeAll" />
         </activity>
+        <!-- 不能用 singleTask：那样每次从桌面点图标都会清掉上面的阅读页，退回书架。
+             alwaysRetainTaskState：放在后台超过半小时，系统也不要清掉阅读页 -->
         <activity
             android:name=".watch.WatchActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboard|keyboardHidden|density|fontScale|locale"
+            android:alwaysRetainTaskState="true"
             android:exported="true"
-            android:launchMode="singleTask"
+            android:launchMode="singleTop"
             android:theme="@style/WatchTheme">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -38,6 +53,17 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboard|keyboardHidden|density|fontScale|locale"
             android:exported="false"
             android:theme="@style/WatchTheme" />
+
+        <!-- 系统字体自带表情，不用再加载一份表情字体拖慢启动 -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                tools:node="remove" />
+        </provider>
 
         <!-- 先于 Application.onCreate 执行：写入手表默认设置、注册界面 -->
         <provider

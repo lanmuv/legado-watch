@@ -281,7 +281,9 @@ class ReadRssActivity :
     }
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
-        if (WatchMode.webViewMissing(this)) {
+        // 文章内容由手表的网页页面用同一个 ViewModel 读取
+        val page = intent.getStringExtra("link") ?: intent.getStringExtra("openUrl") ?: intent.getStringExtra("origin")
+        if (WatchMode.webViewMissing(this, page) { putExtras(this@ReadRssActivity.intent).putExtra("rss", true) }) {
             finish()
             return
         }

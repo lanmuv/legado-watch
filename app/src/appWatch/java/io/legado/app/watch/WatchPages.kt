@@ -79,9 +79,21 @@ internal object WatchPages {
 
 /** 在网页底部加上「保存到手表」；提交时先去掉这一条，书源读到的还是原来的结构 */
 internal fun withSaveBar(html: String): String {
+    // 没有声明按屏幕宽度排版的网页，在手机和手表上字都会小得看不清
+    val bar = if (html.contains("viewport", ignoreCase = true)) SAVE_BAR else VIEWPORT + SAVE_BAR
     val at = html.lastIndexOf("</body>", ignoreCase = true)
-    return if (at < 0) html + SAVE_BAR else html.substring(0, at) + SAVE_BAR + html.substring(at)
+    return if (at < 0) html + bar else html.substring(0, at) + bar + html.substring(at)
 }
+
+/** 从网页内核带回的源代码里去掉 [withSaveBar] 加的内容 */
+internal fun withoutSaveBar(html: String) = html.replace(ADDED, "")
+
+private const val VIEWPORT = """<meta id="wrist-save-vp" name="viewport" content="width=device-width,initial-scale=1">"""
+
+private val ADDED = Regex(
+    """<meta id="wrist-save-vp"[^>]*>|<div id="wrist-save".*?</div>\s*|<script id="wrist-save-js">.*?</script>""",
+    RegexOption.DOT_MATCHES_ALL,
+)
 
 private val SAVE_BAR = """
 <div id="wrist-save" style="position:fixed;left:0;right:0;bottom:0;z-index:2147483647;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:rgba(20,20,20,.92)"><button type="button" style="display:block;width:100%;padding:14px;border:0;border-radius:24px;background:#ffb27a;color:#000;font-size:17px;font-weight:700">保存到手表</button></div>
@@ -91,7 +103,7 @@ document.body.style.paddingBottom='96px';
 btn.onclick=function(){
 btn.disabled=true;btn.textContent='正在保存…';
 var copy=document.documentElement.cloneNode(true);
-['wrist-save','wrist-save-js'].forEach(function(id){var n=copy.querySelector('#'+id);if(n)n.remove();});
+['wrist-save','wrist-save-js','wrist-save-vp'].forEach(function(id){var n=copy.querySelector('#'+id);if(n)n.remove();});
 fetch(location.pathname.replace('/page/','/done/'),{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:copy.outerHTML})
 .then(function(r){if(!r.ok)throw new Error(r.status);btn.textContent='已保存，可以关掉这个页面';})
 .catch(function(){btn.disabled=false;btn.textContent='没有连上手表，点此重试';});

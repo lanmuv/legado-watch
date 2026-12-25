@@ -2,6 +2,7 @@
 # 开发机 → 构建服务器：增量同步源码并执行 Gradle 任务。
 # 用法：scripts/watch-remote.sh [gradle 参数...]   默认 :app:assembleAppWatchRelease
 #       scripts/watch-remote.sh compile          只编译
+#       scripts/watch-remote.sh sync             只同步源码
 #       scripts/watch-remote.sh :app:assembleAppWatchRelease -PwatchFast   不混淆，验证界面用
 # 签名密钥只在服务器 /root/legado-watch-signing，不进仓库。
 set -e
@@ -19,6 +20,7 @@ tar czf - -T "$LIST.c" | ~/bsh "mkdir -p $R && cd $R && tar xzf - && printf 'sdk
 cut -c43- "$LIST" > "$LIST.c"
 cut -c43- "$LIST.r" | LC_ALL=C grep -vxFf "$LIST.c" | ~/bsh "cd $R && while read -r f; do rm -f -- \"\$f\"; done" || true
 ~/bsh "cat > $R/.manifest" < "$LIST"
+[ "$*" != sync ] || exit 0
 # 服务器只有 3.7 GB 内存，KSP、Kotlin 编译、R8 放在同一个进程里会把堆撑满、一直做垃圾回收。
 # 所以分三段执行，每段结束就停掉进程；做过的任务后一段直接复用。
 ~/bsh "cat > /root/legado-watch-stage.sh" <<'X'

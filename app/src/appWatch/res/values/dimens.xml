@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 顶栏图标默认 48dp 一个，四个就把标题挤没了 -->
+    <dimen name="abc_action_button_min_width_material">36dp</dimen>
+    <dimen name="abc_action_button_min_width_overflow_material">30dp</dimen>
+</resources>

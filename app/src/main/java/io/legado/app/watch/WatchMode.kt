@@ -8,6 +8,7 @@ import android.util.DisplayMetrics
 import fi.iki.elonen.NanoHTTPD.IHTTPSession
 import fi.iki.elonen.NanoHTTPD.Response
 import io.legado.app.BuildConfig
+import io.legado.app.ui.book.audio.AudioPlayActivity
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.utils.toastOnUi
 import kotlin.math.abs
@@ -30,11 +31,20 @@ interface WatchUi {
     /** 阅读进度或章节变化 */
     fun onReaderPageChanged(activity: ReadBookActivity)
 
+    /** 替代手机版的书内搜索页。[word] 为空时让用户输入 */
+    fun openContentSearch(activity: ReadBookActivity, word: String?)
+
+    /** 听书页创建完成：盖上圆屏播放界面 */
+    fun onAudioCreated(activity: AudioPlayActivity)
+
     /** 提示框已显示：收进圆内 */
     fun onDialogShown(dialog: Dialog)
 
     /** 书源要求打开网页。返回 true 表示已处理，[config] 填写与 WebViewActivity 相同的参数 */
     fun openWebPage(context: Context, url: String, config: Intent.() -> Unit): Boolean
+
+    /** 用另外安装的网页内核在后台打开网页，等脚本给出结果。[timeout] 不含内核启动和排队的时间 */
+    suspend fun renderWeb(page: WebPage, timeout: Long): WebResult
 
     /** 网页服务收到的请求；不是手表页面的返回 null */
     fun serveWeb(session: IHTTPSession): Response?
@@ -60,11 +70,18 @@ object WatchMode {
 
     /**
      * 手表系统可能没有网页组件，这时创建 WebView 会直接闪退。
-     * 没有时提示一声并返回 true，调用方不再打开网页。
+     * 没有时返回 true，调用方不再创建 WebView。[url] 不为空就改由手表的网页页面打开，否则提示一声。
      */
-    fun webViewMissing(context: Context): Boolean {
+    fun webViewMissing(context: Context, url: String? = null, config: Intent.() -> Unit = {}): Boolean {
         if (hasWebView(context)) return false
-        context.toastOnUi("这块手表的系统没有网页组件，打不开网页")
+        if (url.isNullOrEmpty()) {
+            context.toastOnUi("这块手表的系统没有网页组件，这里的网页显示不了")
+        } else {
+            ui?.openWebPage(context, url) {
+                putExtra("url", url)
+                config()
+            }
+        }
         return true
     }
 

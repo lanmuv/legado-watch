@@ -208,16 +208,7 @@ class ReadBookActivity :
             val searchResult = IntentData.get<SearchResult>("searchResult$key")
             val searchResultList = IntentData.get<List<SearchResult>>("searchResultList$key")
             if (searchResult != null && searchResultList != null) {
-                viewModel.searchContentQuery = searchResult.query
-                binding.searchMenu.upSearchResultList(searchResultList)
-                isShowingSearchResult = true
-                viewModel.searchResultIndex = index
-                binding.searchMenu.updateSearchResultIndex(index)
-                binding.searchMenu.selectedSearchResult?.let { currentResult ->
-                    ReadBook.saveCurrentBookProgress() // 退出全文搜索恢复此时进度
-                    skipToSearch(currentResult)
-                    showActionMenu()
-                }
+                if (showSearchResult(searchResultList, index)) showActionMenu()
             }
         }
     private val bookInfoActivity =
@@ -1624,7 +1615,8 @@ class ReadBookActivity :
     override fun showActionMenu() {
         when {
             isAutoPage -> showDialogFragment<AutoReadDialog>()
-            isShowingSearchResult -> binding.searchMenu.runMenuIn()
+            // 手表版的上一处、下一处在它自己的菜单里
+            isShowingSearchResult && !WatchMode.enabled -> binding.searchMenu.runMenuIn()
             else -> showMenuBar()
         }
     }
@@ -1698,6 +1690,10 @@ class ReadBookActivity :
      */
     override fun openSearchActivity(searchWord: String?) {
         val book = ReadBook.book ?: return
+        WatchMode.ui?.let {
+            it.openContentSearch(this, searchWord)
+            return
+        }
         searchContentActivity.launch {
             putExtra("bookUrl", book.bookUrl)
             putExtra("searchWord", searchWord ?: viewModel.searchContentQuery)
@@ -2174,6 +2170,25 @@ class ReadBookActivity :
     override fun onLayoutPageCompleted(index: Int, page: TextPage) {
         upSeekBarThrottle.invoke()
         binding.readView.onLayoutPageCompleted(index, page)
+    }
+
+    /** 上次全文搜索的内容、结果和当前看到第几条，手表版界面读取 */
+    val searchQuery: String get() = viewModel.searchContentQuery
+    val searchResults: List<SearchResult> get() = viewModel.searchResultList.orEmpty()
+    val searchIndex: Int get() = viewModel.searchResultIndex
+
+    /** 进入浏览全文搜索结果的状态，并跳到第 [index] 条 */
+    fun showSearchResult(results: List<SearchResult>, index: Int): Boolean {
+        viewModel.searchContentQuery = results.getOrNull(index)?.query ?: return false
+        viewModel.searchResultList = results
+        binding.searchMenu.upSearchResultList(results)
+        isShowingSearchResult = true
+        viewModel.searchResultIndex = index
+        binding.searchMenu.updateSearchResultIndex(index)
+        val current = binding.searchMenu.selectedSearchResult ?: return false
+        ReadBook.saveCurrentBookProgress() // 退出全文搜索恢复此时进度
+        skipToSearch(current)
+        return true
     }
 
     /* 全文搜索跳转 */

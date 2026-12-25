@@ -59,7 +59,7 @@ internal object WatchNotice {
             }
         }
         window.show()
-        LegacyScreenAdapter.attachCallback(activity, window)
+        window.window?.let { LegacyScreenAdapter.attachCallback(activity, it) }
         dialog = window
         body = content
     }

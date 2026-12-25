@@ -257,6 +257,13 @@ fun BookInfoScreen(name: String, author: String, bookUrl: String, close: () -> U
         }
         if (!current.isLocal) {
             item { ItemCard("刷新") { vm.refreshBook(current) } }
+            item {
+                ItemCard("换源", current.originName) {
+                    overlays.push { closeSources ->
+                        ChangeSourceScreen(current, closeSources) { newSource, newBook, toc -> vm.changeTo(newSource, newBook, toc) }
+                    }
+                }
+            }
             if (source?.loginUrl?.isNotBlank() == true) {
                 item { ItemCard("书源登录 / 设置") { openLogin(activity, "bookSource", current.origin) } }
             }

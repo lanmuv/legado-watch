@@ -31,8 +31,12 @@ import io.legado.app.help.webView.WebJsExtensions.Companion.nameJava
 import io.legado.app.help.webView.WebJsExtensions.Companion.nameSource
 import io.legado.app.help.webView.WebViewPool
 import io.legado.app.model.Debug
+import io.legado.app.utils.GSON
 import io.legado.app.utils.get
 import io.legado.app.utils.runOnUI
+import io.legado.app.watch.WatchMode
+import io.legado.app.watch.WatchUi
+import io.legado.app.watch.WebPage
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -69,7 +73,46 @@ class BackstageWebView(
     private var callback: Callback? = null
     private var pooledWebView: PooledWebView? = null
 
-    suspend fun getStrResponse(): StrResponse = withTimeout(timeout ?: 60000L) {
+    suspend fun getStrResponse(): StrResponse {
+        val watch = WatchMode.ui
+        return if (watch == null || WatchMode.hasWebView(appCtx)) loadInWebView() else loadInWatchEngine(watch)
+    }
+
+    /** 手表系统没有网页组件，交给另外安装的网页内核。[isRule] 脚本用到的 java、source、cache 对象在那边没有 */
+    private suspend fun loadInWatchEngine(watch: WatchUi): StrResponse {
+        val script = result?.let { "window.result = ${GSON.toJson(it)};\n${getJs()}" } ?: javaScript
+        val page = WebPage(
+            url = url.orEmpty(),
+            html = html?.ifEmpty { null },
+            headers = headerMap.orEmpty(),
+            js = script,
+            delay = if (javaScript == null && delayTime == 0L) 900L else delayTime,
+            sourceRegex = sourceRegex?.ifBlank { null },
+            overrideRegex = overrideUrlRegex?.ifBlank { null },
+        )
+        val response = watch.renderWeb(page, timeout ?: 60000L)
+        if (tag != null && response.cookies != null) CookieStore.setCookie(tag, response.cookies)
+        return if (response.redirected) redirectedResponse(response.url, response.body) else StrResponse(response.url, response.body)
+    }
+
+    private fun redirectedResponse(finalUrl: String, content: String): StrResponse {
+        val originResponse = Response.Builder()
+            .code(302)
+            .request(Request.Builder().url(url ?: finalUrl).build())
+            .protocol(Protocol.HTTP_1_1)
+            .message("Found")
+            .build()
+        val response = Response.Builder()
+            .code(200)
+            .request(Request.Builder().url(finalUrl).build())
+            .protocol(Protocol.HTTP_1_1)
+            .message("OK")
+            .priorResponse(originResponse)
+            .build()
+        return StrResponse(response, content)
+    }
+
+    private suspend fun loadInWebView(): StrResponse = withTimeout(timeout ?: 60000L) {
         suspendCancellableCoroutine { block ->
             block.invokeOnCancellation {
                 runOnUI {
@@ -279,24 +322,7 @@ class BackstageWebView(
             }
 
             private fun buildStrResponse(content: String): StrResponse {
-                if (!isRedirect) {
-                    return StrResponse(url, content)
-                }
-                val originUrl = this@BackstageWebView.url ?: url
-                val originResponse = Response.Builder()
-                    .code(302)
-                    .request(Request.Builder().url(originUrl).build())
-                    .protocol(Protocol.HTTP_1_1)
-                    .message("Found")
-                    .build()
-                val response = Response.Builder()
-                    .code(200)
-                    .request(Request.Builder().url(url).build())
-                    .protocol(Protocol.HTTP_1_1)
-                    .message("OK")
-                    .priorResponse(originResponse)
-                    .build()
-                return StrResponse(response, content)
+                return if (isRedirect) redirectedResponse(url, content) else StrResponse(url, content)
             }
         }
 
