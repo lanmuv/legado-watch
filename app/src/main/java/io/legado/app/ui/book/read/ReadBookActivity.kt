@@ -2156,6 +2156,9 @@ class ReadBookActivity :
         if (BaseReadAloudService.isRun) {
             hideReadAloudMiniBar()
         }
+        // 底部弹窗（样式/主题等）打开或关闭会改变状态栏背后是阅读背景还是菜单顶栏，
+        // 这里同步刷新图标深浅，避免沿用菜单态或旧背景的取色
+        upSystemUiVisibility()
     }
 
     private fun isCurrentBookReadAloudBook(): Boolean = BaseReadAloudService.isActiveBook(ReadBook.book?.bookUrl)
@@ -2165,6 +2168,7 @@ class ReadBookActivity :
         if (BaseReadAloudService.isRun) {
             refreshReadAloudMiniBar()
         }
+        upSystemUiVisibility()
     }
 
     override fun onLayoutPageCompleted(index: Int, page: TextPage) {
@@ -2324,7 +2328,11 @@ class ReadBookActivity :
             it.forEach { value ->
                 when (value) {
                     0 -> upSystemUiVisibility()
-                    1 -> readView.upBg()
+                    1 -> {
+                        readView.upBg()
+                        // 背景（含图片）变化会更新 bgMeanColor，状态栏图标深浅需同步刷新
+                        upSystemUiVisibility()
+                    }
                     2 -> readView.upStyle()
                     3 -> readView.upBgAlpha()
                     4 -> readView.upPageSlopSquare()
