@@ -1,6 +1,7 @@
 package io.legado.app.watch
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import androidx.lifecycle.Observer
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.items
@@ -32,7 +35,6 @@ import io.legado.app.data.entities.RssSource
 import io.legado.app.data.entities.SearchBook
 import io.legado.app.data.entities.rule.ExploreKind
 import io.legado.app.help.AppWebDav
-import io.legado.app.help.IntentHelp
 import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.storage.Backup
@@ -45,7 +47,6 @@ import io.legado.app.ui.book.cache.CacheActivity
 import io.legado.app.ui.book.explore.ExploreShowViewModel
 import io.legado.app.ui.book.import.remote.RemoteBookActivity
 import io.legado.app.ui.book.manage.BookshelfManageActivity
-import io.legado.app.ui.book.read.config.ReadAloudConfigDialog
 import io.legado.app.ui.book.source.manage.BookSourceActivity
 import io.legado.app.ui.book.storage.StorageManageActivity
 import io.legado.app.ui.book.toc.rule.TxtTocRuleActivity
@@ -118,7 +119,17 @@ internal fun ExploreKindsScreen(sourceUrl: String, sourceName: String) {
     val controller = remember { ExploreKindsController(activity, scope) }
     val state = remember { ExploreKindsState() }
     val tick = controller.refreshTick(sourceUrl)
-    LaunchedEffect(tick) { state.load(controller, sourceUrl, tick) }
+    val memory = remember { ExploreMemory(activity, sourceUrl) }
+    LaunchedEffect(tick) {
+        // 在登录页或设置页改过书源设置时，缓存的分类已经过时，要重新生成
+        state.load(controller, sourceUrl, if (memory.outdated()) -1 else tick)
+        memory.changedDefaults(state.kinds).forEach { (title, value) -> controller.setInfoMapValue(sourceUrl, title, value) }
+        memory.remember()
+    }
+    LifecycleResumeEffect(Unit) {
+        val check = scope.launch { if (!state.loading && state.kinds.isNotEmpty() && memory.outdated()) controller.requestRefresh(sourceUrl) }
+        onPauseOrDispose { check.cancel() }
+    }
     DisposableEffect(Unit) { onDispose { controller.saveInfoMaps() } }
 
     fun open(title: String, url: String) = overlays.push { ExploreBooksScreen(sourceUrl, title, url) }
@@ -168,8 +179,13 @@ internal fun ExploreKindsScreen(sourceUrl: String, sourceName: String) {
                             val chars = kind.charsOrDefault()
                             change(kind, chars[(chars.indexOf(selected(kind)) + 1) % chars.size])
                         }
-                        ExploreKind.Type.select -> ItemCard(name, trailing = selected(kind).take(8)) {
-                            overlays.pick(name, kind.charsOrDefault().map { it to it }, selected(kind)) { change(kind, it) }
+                        ExploreKind.Type.select -> {
+                            // 线路是网址，放在右侧会被截断
+                            val value = selected(kind)
+                            val short = value.length <= 8
+                            ItemCard(name, value.takeUnless { short }, trailing = value.takeIf { short }) {
+                                overlays.pick(name, kind.charsOrDefault().map { it to it }, value) { change(kind, it) }
+                            }
                         }
                         ExploreKind.Type.text -> {
                             controller.infoMapVersion(sourceUrl)
@@ -184,6 +200,37 @@ internal fun ExploreKindsScreen(sourceUrl: String, sourceName: String) {
             }
         }
         if (!state.loading) item { ItemCard("刷新分类", titleColor = WColors.dim) { controller.requestRefresh(sourceUrl) } }
+    }
+}
+
+/** 记住上次生成分类时书源的设置和各选项的默认值，用来发现设置在别处被改过 */
+private class ExploreMemory(context: Context, private val sourceUrl: String) {
+    private val prefs = context.getSharedPreferences("watch_explore", Context.MODE_PRIVATE)
+
+    private suspend fun stamp(): Int = withContext(IO) {
+        appDb.bookSourceDao.getBookSource(sourceUrl)?.getVariable().orEmpty().hashCode()
+    }
+
+    suspend fun outdated(): Boolean = prefs.contains("v|$sourceUrl") && prefs.getInt("v|$sourceUrl", 0) != stamp()
+
+    suspend fun remember() {
+        val stamp = stamp()
+        prefs.edit { putInt("v|$sourceUrl", stamp) }
+    }
+
+    /** 有的书源把当前设置写在选项默认值里：默认值变了，之前保存的选择就作废 */
+    fun changedDefaults(kinds: List<ExploreKind>): Map<String, String> {
+        val changed = mutableMapOf<String, String>()
+        prefs.edit {
+            kinds.filter { it.type == ExploreKind.Type.select || it.type == ExploreKind.Type.toggle }.forEach { kind ->
+                val value = kind.default ?: return@forEach
+                val key = "d|$sourceUrl|${kind.title}"
+                val last = prefs.getString(key, null)
+                if (last != null && last != value) changed[kind.title] = value
+                putString(key, value)
+            }
+        }
+        return changed
     }
 }
 
@@ -475,43 +522,6 @@ internal fun ReplaceScreen() {
     }
 }
 
-// ---------- 朗读 ----------
-
-@Composable
-internal fun AloudScreen() {
-    val activity = LocalContext.current.findActivity() as AppCompatActivity
-    var version by remember { mutableIntStateOf(0) }
-
-    fun changed() {
-        ReadAloud.upTtsSpeechRate(activity)
-        version++
-    }
-
-    Page("朗读") {
-        item {
-            version
-            ToggleCard("语速跟随系统", AppConfig.ttsFlowSys) {
-                AppConfig.ttsFlowSys = it
-                changed()
-            }
-        }
-        item {
-            version
-            if (!AppConfig.ttsFlowSys) {
-                // 与手机版同一换算：存 0~45，显示 0.5~5.0 倍
-                fun step(delta: Int) {
-                    AppConfig.ttsSpeechRate = (AppConfig.ttsSpeechRate + delta).coerceIn(0, 45)
-                    changed()
-                }
-                StepperCard("语速", "%.1f 倍".format((AppConfig.ttsSpeechRate + 5) / 10f), onMinus = { step(-1) }, onPlus = { step(1) })
-            }
-        }
-        item { ItemCard("朗读引擎与其他选项") { activity.showDialogFragment(ReadAloudConfigDialog()) } }
-        item { ItemCard("系统语音设置") { IntentHelp.openTTSSetting() } }
-        item { Hint("手表没有自带语音引擎时，可以在「朗读引擎」里选在线语音") }
-    }
-}
-
 // ---------- 备份 ----------
 
 /** 从手机备份里只恢复这些数据；手机的主题、字号和界面设置不适合手表，不恢复 */
@@ -642,13 +652,13 @@ internal fun MoreScreen() {
         item { Hint("这些是手机版页面，向右滑返回") }
         item { SectionTitle("书籍") }
         item { ItemCard("书架整理", "批量移出、分组") { activity.open<BookshelfManageActivity>() } }
-        item { ItemCard("离线缓存与导出") { activity.open<CacheActivity>() } }
+        item { ItemCard("缓存导出") { activity.open<CacheActivity>() } }
         item { ItemCard("下载任务") { activity.open<DownloadManageActivity>() } }
         item { ItemCard("WebDAV 书籍") { activity.open<RemoteBookActivity>() } }
         item { ItemCard("存储空间") { activity.open<StorageManageActivity>() } }
         item {
-            ItemCard("清除全部缓存", titleColor = WColors.error) {
-                overlays.confirm("清除所有书的缓存？没网时就看不了网络书了，需要重新下载。", "清除", danger = true) { config.clearCache() }
+            ItemCard("清除全部缓存", "已下载的章节、图片和临时文件", titleColor = WColors.error) {
+                overlays.confirm("清除全部缓存？没网时就看不了网络书了，需要重新下载。", "清除", danger = true) { config.clearCache() }
             }
         }
 

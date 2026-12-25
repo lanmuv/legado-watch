@@ -2,8 +2,11 @@ package io.legado.app.watch
 
 import android.app.Dialog
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.util.DisplayMetrics
+import fi.iki.elonen.NanoHTTPD.IHTTPSession
+import fi.iki.elonen.NanoHTTPD.Response
 import io.legado.app.BuildConfig
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.utils.toastOnUi
@@ -29,6 +32,15 @@ interface WatchUi {
 
     /** 提示框已显示：收进圆内 */
     fun onDialogShown(dialog: Dialog)
+
+    /** 书源要求打开网页。返回 true 表示已处理，[config] 填写与 WebViewActivity 相同的参数 */
+    fun openWebPage(context: Context, url: String, config: Intent.() -> Unit): Boolean
+
+    /** 网页服务收到的请求；不是手表页面的返回 null */
+    fun serveWeb(session: IHTTPSession): Response?
+
+    /** 书源脚本的提示。返回 true 表示内容太长、已改用页面显示 */
+    fun showNotice(title: String, text: String): Boolean
 }
 
 object WatchMode {
@@ -55,6 +67,13 @@ object WatchMode {
         context.toastOnUi("这块手表的系统没有网页组件，打不开网页")
         return true
     }
+
+    /**
+     * 占满一行的图片（如章末评论）在手表上几乎铺满屏幕，点它的左右两侧仍然翻页，只有中间算点图片
+     */
+    fun turnsPageOnImage(x: Float, imageWidth: Float, viewWidth: Int): Boolean = enabled &&
+        imageWidth > viewWidth / 2f &&
+        (x < viewWidth * 0.3f || x > viewWidth * 0.7f)
 
     /**
      * 按窗口形状判断圆屏：圆屏手表的窗口是正方形。

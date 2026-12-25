@@ -10,6 +10,9 @@
 - `LegacyScreenAdapter.kt`：没有重做的手机页面缩小显示、缩进到圆内，并让表冠能滚动。
 - `SwipeBack.kt`：手机页面和弹窗的右滑返回。系统自带的右滑关闭在 `Base.AppTheme` 里关掉了，否则会和左右翻页冲突。
 - `WatchLogin.kt`：书源登录的圆屏布局。
+- `WatchBrowser.kt`、`WatchPages.kt`：书源用 `startBrowserAwait` 打开的设置网页转到手机上操作。手表显示二维码，网页由应用自带的网页服务发出，手机点「保存到手表」后把改过的源代码传回，书源得到的内容与本机浏览器一致。普通网址直接给手机打开。
+- `WatchNotice.kt`：书源的长提示改成可滚动的页面。
+- `ShelfTools.kt`、`CacheScreen.kt`、`AloudScreens.kt`：书架排序和分组、离线缓存、朗读控制和引擎选择。
 
 手表系统可能没有 WebView。新增打开网页的入口时，先用 `WatchMode.webViewMissing()` 判断，否则会闪退。
 

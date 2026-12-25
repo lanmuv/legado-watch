@@ -1,5 +1,6 @@
 package io.legado.app.help.source
 
+import android.content.Intent
 import io.legado.app.constant.AppLog
 import io.legado.app.data.entities.BaseSource
 import io.legado.app.exception.NoStackTraceException
@@ -9,6 +10,7 @@ import io.legado.app.ui.association.VerificationCodeActivity
 import io.legado.app.ui.browser.WebViewActivity
 import io.legado.app.utils.isMainThread
 import io.legado.app.utils.startActivity
+import io.legado.app.watch.WatchMode
 import splitties.init.appCtx
 import java.util.concurrent.locks.LockSupport
 import kotlin.time.Duration.Companion.minutes
@@ -85,7 +87,7 @@ object SourceVerificationHelp {
     ) {
         source ?: throw NoStackTraceException("startBrowser parameter source cannot be null")
         require(url.length < 64 * 1024) { "startBrowser parameter url too long" }
-        appCtx.startActivity<WebViewActivity> {
+        val config: Intent.() -> Unit = {
             putExtra("title", title)
             putExtra("url", url)
             putExtra("sourceOrigin", source.getKey())
@@ -96,6 +98,8 @@ object SourceVerificationHelp {
             putExtra("html", html)
             IntentData.put(getVerificationResultKey(source), Thread.currentThread())
         }
+        if (WatchMode.ui?.openWebPage(appCtx, url, config) == true) return
+        appCtx.startActivity<WebViewActivity>(config)
     }
 
 

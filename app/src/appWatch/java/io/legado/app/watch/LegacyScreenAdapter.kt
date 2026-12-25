@@ -49,7 +49,7 @@ object LegacyScreenAdapter : Application.ActivityLifecycleCallbacks {
 
     override fun onActivityStarted(activity: Activity) {
         // 全屏内容自己处理圆屏，不缩进
-        if (activity is WatchActivity || activity is ReadBookActivity ||
+        if (activity is WatchActivity || activity is WatchBrowserActivity || activity is ReadBookActivity ||
             activity is ReadMangaActivity || activity is VideoPlayerActivity
         ) {
             return
@@ -72,8 +72,18 @@ object LegacyScreenAdapter : Application.ActivityLifecycleCallbacks {
         return WatchMode.isRound(bounds.width(), bounds.height())
     }
 
-    override fun onActivityResumed(activity: Activity) = Unit
-    override fun onActivityPaused(activity: Activity) = Unit
+    /** 正在前台的页面，后台时为 null */
+    var foreground: Activity? = null
+        private set
+
+    override fun onActivityResumed(activity: Activity) {
+        foreground = activity
+    }
+
+    override fun onActivityPaused(activity: Activity) {
+        if (foreground === activity) foreground = null
+    }
+
     override fun onActivityStopped(activity: Activity) = Unit
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
     override fun onActivityDestroyed(activity: Activity) = Unit
@@ -120,7 +130,7 @@ object LegacyScreenAdapter : Application.ActivityLifecycleCallbacks {
         attachCallback(activity, dialog)
     }
 
-    private fun attachCallback(activity: Activity, dialog: Dialog) {
+    fun attachCallback(activity: Activity, dialog: Dialog) {
         val window = dialog.window ?: return
         if (window.callback !is CrownCallback) {
             window.callback = CrownCallback(activity, window.callback, dialog)

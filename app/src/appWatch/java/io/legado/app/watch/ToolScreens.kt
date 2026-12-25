@@ -374,6 +374,14 @@ fun SettingsScreen() {
             }
         }
 
+        item {
+            version
+            ToggleCard("打开就继续读", WatchPrefs.resumeReading(activity), "跳过书架，直接回到上次的书") {
+                WatchPrefs.setResumeReading(activity, it)
+                version++
+            }
+        }
+
         item { SectionTitle("表冠") }
         item {
             version
@@ -393,6 +401,7 @@ fun SettingsScreen() {
         }
 
         item { SectionTitle("数据与其他") }
+        item { ItemCard("离线缓存", "下载章节，没网也能看") { overlays.push { CacheScreen() } } }
         item { ItemCard("备份与同步", "WebDAV 同步进度和书架") { overlays.push { BackupScreen() } } }
         item { ItemCard("更多功能", "缓存、规则、主题、日志等") { overlays.push { MoreScreen() } } }
         item {

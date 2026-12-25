@@ -2,8 +2,15 @@ package io.legado.app.watch
 
 import android.annotation.SuppressLint
 import android.app.Dialog
+import fi.iki.elonen.NanoHTTPD.IHTTPSession
+import fi.iki.elonen.NanoHTTPD.Response
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.os.BatteryManager
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -16,8 +23,8 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -35,12 +42,11 @@ import io.legado.app.data.appDb
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
-import io.legado.app.model.CacheBook
-import io.legado.app.model.ReadAloud
 import io.legado.app.model.ReadBook
 import io.legado.app.service.BaseReadAloudService
 import io.legado.app.ui.book.changesource.ChangeBookSourceDialog
 import io.legado.app.ui.book.read.ReadBookActivity
+import io.legado.app.utils.ChineseUtils
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.putPrefBoolean
@@ -51,6 +57,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.github.liuyueyi.quick.transfer.constants.TransType
 
 /** 阅读页的圆屏浮层和菜单 */
 object WatchReaderUi : WatchUi {
@@ -68,6 +75,27 @@ object WatchReaderUi : WatchUi {
 
     override fun onDialogShown(dialog: Dialog) {
         dialog.context.findActivity()?.let { LegacyScreenAdapter.fitDialog(it, dialog) }
+    }
+
+    override fun openWebPage(context: Context, url: String, config: Intent.() -> Unit): Boolean {
+        // 有网页组件时普通网址照常打开；书源的设置页在圆屏上难点，先让用户选
+        if (WatchMode.hasWebView(context) && !url.startsWith("data:", true)) return false
+        context.startActivity(
+            Intent(context, WatchBrowserActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply(config),
+        )
+        return true
+    }
+
+    override fun serveWeb(session: IHTTPSession): Response? = WatchPages.serve(session)
+
+    override fun showNotice(title: String, text: String): Boolean {
+        val clean = cleanNotice(text)
+        if (!isLongNotice(clean)) return false
+        val activity = LegacyScreenAdapter.foreground ?: return false
+        activity.runOnUiThread {
+            if (!activity.isFinishing && !activity.isDestroyed) WatchNotice.show(activity, title, clean)
+        }
+        return true
     }
 
     override fun showReadMenu(activity: ReadBookActivity) {
@@ -120,7 +148,7 @@ object WatchReaderUi : WatchUi {
     private val ReadBookActivity.contentView get() = findViewById<ViewGroup>(android.R.id.content)
 }
 
-/** 顶部时间、底部页码。画在正文圆形排版留出的上下空隙里，不接收触摸 */
+/** 顶部时间和电量、底部页码。画在正文圆形排版留出的上下空隙里，不接收触摸 */
 @SuppressLint("ViewConstructor")
 private class ReaderOverlay(activity: ReadBookActivity) : View(activity) {
     private val density = systemDensity()
@@ -129,6 +157,17 @@ private class ReaderOverlay(activity: ReadBookActivity) : View(activity) {
         textSize = 9.5f * density
     }
     private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+    private var battery = -1
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+            val percent = if (level >= 0 && scale > 0) level * 100 / scale else -1
+            if (percent == battery) return
+            battery = percent
+            invalidate()
+        }
+    }
     private val tick = object : Runnable {
         override fun run() {
             invalidate()
@@ -144,10 +183,12 @@ private class ReaderOverlay(activity: ReadBookActivity) : View(activity) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         tick.run()
+        context.registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
     }
 
     override fun onDetachedFromWindow() {
         removeCallbacks(tick)
+        context.unregisterReceiver(batteryReceiver)
         super.onDetachedFromWindow()
     }
 
@@ -155,7 +196,8 @@ private class ReaderOverlay(activity: ReadBookActivity) : View(activity) {
         paint.color = ReadBookConfig.textColor
         paint.alpha = 140
         val center = width / 2f
-        canvas.drawText(timeFormat.format(Date()), center, 14f * density, paint)
+        val time = timeFormat.format(Date())
+        canvas.drawText(if (battery >= 0) "$time  $battery%" else time, center, 14f * density, paint)
         canvas.drawText(progressText() ?: return, center, height - 7f * density, paint)
     }
 
@@ -220,14 +262,18 @@ private fun ReaderMenu(activity: ReadBookActivity, close: () -> Unit) {
                     size = 42.dp,
                     label = if (aloudPlaying) "暂停" else "朗读",
                 ) {
+                    // 一个语音引擎都没有时，点了也不会出声，直接带去选引擎
+                    if (!BaseReadAloudService.isRun && aloudHasNoEngine(activity)) {
+                        overlays.push { EngineScreen() }
+                        return@RoundButton
+                    }
                     postEvent(EventBus.MEDIA_BUTTON, true)
                     aloudPlaying = !aloudPlaying
                     close()
                 }
                 if (BaseReadAloudService.isRun) {
-                    RoundButton(Icons.Rounded.Stop, "停止朗读", size = 42.dp, label = "停止") {
-                        ReadAloud.stop(activity)
-                        close()
+                    RoundButton(Icons.Rounded.Tune, "朗读控制", size = 42.dp, label = "控制") {
+                        overlays.push { AloudControlScreen(it) }
                     }
                 } else {
                     RoundButton(Icons.Rounded.Timer, "自动翻页", size = 42.dp, label = "自动翻页") {
@@ -242,6 +288,18 @@ private fun ReaderMenu(activity: ReadBookActivity, close: () -> Unit) {
                 RoundButton(Icons.AutoMirrored.Rounded.Logout, "退出阅读", size = 42.dp, label = "退出") {
                     close()
                     activity.finish()
+                }
+            }
+        }
+
+        item {
+            val pages = ReadBook.curTextChapter?.pageSize ?: 0
+            if (pages > 1) {
+                ItemCard("本章跳转", trailing = "${ReadBook.durPageIndex + 1} / $pages 页") {
+                    overlays.pickPage(pages) {
+                        close()
+                        ReadBook.skipToPage(it)
+                    }
                 }
             }
         }
@@ -321,6 +379,37 @@ private fun ReaderMenu(activity: ReadBookActivity, close: () -> Unit) {
                 }
             }
         }
+        item {
+            version
+            ItemCard("粗细", trailing = TEXT_WEIGHTS.firstOrNull { it.first == ReadBookConfig.textBold }?.second) {
+                overlays.pick("粗细", TEXT_WEIGHTS, ReadBookConfig.textBold) {
+                    ReadBookConfig.textBold = it
+                    config(8, 9, 6)
+                }
+            }
+        }
+        item {
+            version
+            ItemCard("繁简转换", trailing = CHINESE_MODES.firstOrNull { it.first == AppConfig.chineseConverterType }?.second) {
+                overlays.pick("繁简转换", CHINESE_MODES, AppConfig.chineseConverterType) {
+                    AppConfig.chineseConverterType = it
+                    ChineseUtils.unLoad(*TransType.entries.toTypedArray())
+                    config(5)
+                }
+            }
+        }
+        item {
+            version
+            // 十秒以内一秒一档，再往上五秒一档
+            val speed = ReadBookConfig.autoReadSpeed
+            StepperCard("自动翻页", "每页 $speed 秒", onMinus = {
+                ReadBookConfig.autoReadSpeed = (if (speed > 10) speed - 5 else speed - 1).coerceAtLeast(3)
+                version++
+            }, onPlus = {
+                ReadBookConfig.autoReadSpeed = (if (speed >= 10) speed + 5 else speed + 1).coerceAtMost(120)
+                version++
+            })
+        }
 
         item { SectionTitle("本书") }
         if (book != null && !book.isLocal) {
@@ -332,17 +421,7 @@ private fun ReaderMenu(activity: ReadBookActivity, close: () -> Unit) {
             }
             item {
                 ItemCard("缓存后面的章节", "离线时也能看") {
-                    val cur = ReadBook.durChapterIndex
-                    val last = ReadBook.simulatedChapterSize - 1
-                    overlays.pick(
-                        "缓存",
-                        listOf(20 to "后面 20 章", 100 to "后面 100 章", Int.MAX_VALUE to "后面全部"),
-                        null,
-                    ) { count ->
-                        val end = if (count == Int.MAX_VALUE) last else minOf(cur + count, last)
-                        CacheBook.start(activity, book, cur, end)
-                        activity.toastOnUi("开始缓存 ${end - cur + 1} 章")
-                    }
+                    overlays.pickCacheRange(activity, book, ReadBook.durChapterIndex)
                 }
             }
             item {
@@ -378,7 +457,7 @@ private fun ReaderMenu(activity: ReadBookActivity, close: () -> Unit) {
         }
         if (book != null && !book.isLocal) {
             item {
-                ItemCard("书源登录") {
+                ItemCard("书源登录 / 设置") {
                     close()
                     activity.showLogin()
                 }
@@ -406,6 +485,34 @@ private fun ReaderMenu(activity: ReadBookActivity, close: () -> Unit) {
                 activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
         }
+    }
+}
+
+private val TEXT_WEIGHTS = listOf(0 to "正常", 1 to "粗体", 2 to "细体")
+
+private val CHINESE_MODES = listOf(0 to "关闭", 1 to "繁体转简体", 2 to "简体转繁体")
+
+/** 按进度跳，或者直接输入页码；回调给的是从 0 开始的页序号 */
+private fun Overlays.pickPage(pages: Int, onPick: (Int) -> Unit) = push { close ->
+    val overlays = LocalOverlays.current
+    fun go(page: Int) {
+        close()
+        onPick(page.coerceIn(0, pages - 1))
+    }
+    Page("本章共 $pages 页") {
+        item {
+            ItemCard("输入页码", titleColor = WColors.accent) {
+                overlays.input(
+                    TextRequest("第几页", ascii = true, hint = "1 - $pages") { text -> text.trim().toIntOrNull()?.let { go(it - 1) } },
+                )
+            }
+        }
+        item { ItemCard("开头") { go(0) } }
+        listOf(25, 50, 75).forEach { percent ->
+            val page = pages * percent / 100
+            if (page in 1 until pages - 1) item { ItemCard("$percent%", trailing = "第 ${page + 1} 页") { go(page) } }
+        }
+        item { ItemCard("末尾", trailing = "第 $pages 页") { go(pages - 1) } }
     }
 }
 

@@ -32,6 +32,13 @@
             </intent-filter>
         </activity>
 
+        <!-- 书源要求打开网页时的中转页：扫码后在手机上操作 -->
+        <activity
+            android:name=".watch.WatchBrowserActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboard|keyboardHidden|density|fontScale|locale"
+            android:exported="false"
+            android:theme="@style/WatchTheme" />
+
         <!-- 先于 Application.onCreate 执行：写入手表默认设置、注册界面 -->
         <provider
             android:name=".watch.WatchInitProvider"

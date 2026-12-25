@@ -35,6 +35,7 @@ import io.legado.app.utils.getCompatColor
 import io.legado.app.utils.showDialogFragment
 import io.legado.app.utils.startActivity
 import io.legado.app.utils.toastOnUi
+import io.legado.app.watch.WatchMode
 import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.concurrent.Executors
@@ -325,7 +326,7 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
                     handled = true
                 }
 
-                is ImageColumn -> when (AppConfig.clickImgWay) {
+                is ImageColumn -> if (!WatchMode.turnsPageOnImage(x, column.end - column.start, width)) when (AppConfig.clickImgWay) {
                     "1" -> { //预览图片
                         activity?.showDialogFragment(PhotoDialog(column.src, isBook = true))
                         handled = true

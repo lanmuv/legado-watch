@@ -36,6 +36,7 @@ import io.legado.app.constant.BookType
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
+import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.Bookmark
 import io.legado.app.data.entities.SearchBook
 import io.legado.app.help.book.addType
@@ -153,6 +154,10 @@ fun BookInfoScreen(name: String, author: String, bookUrl: String, close: () -> U
         )
     }
     LaunchedEffect(book) { inShelf = vm.inBookshelf }
+    val source by produceState<BookSource?>(null, book?.origin) {
+        val origin = book?.origin
+        value = if (origin == null) null else withContext(IO) { appDb.bookSourceDao.getBookSource(origin) }
+    }
     // 从阅读页返回：可能已在那里加入书架，进度也变了
     LifecycleResumeEffect(Unit) {
         scope.launch {
@@ -252,6 +257,21 @@ fun BookInfoScreen(name: String, author: String, bookUrl: String, close: () -> U
         }
         if (!current.isLocal) {
             item { ItemCard("刷新") { vm.refreshBook(current) } }
+            if (source?.loginUrl?.isNotBlank() == true) {
+                item { ItemCard("书源登录 / 设置") { openLogin(activity, "bookSource", current.origin) } }
+            }
+            if (source?.usesBookVariable() == true) {
+                item {
+                    ItemCard("书籍变量", "听书音色等，按书源的说明填") {
+                        overlays.input(
+                            TextRequest("书籍变量", current.getCustomVariable(), hint = "留空恢复默认") {
+                                current.putCustomVariable(it.trim().ifEmpty { null })
+                                if (vm.inBookshelf) vm.saveBook(current)
+                            },
+                        )
+                    }
+                }
+            }
         }
         if (inShelf) {
             item {
@@ -268,8 +288,17 @@ fun BookInfoScreen(name: String, author: String, bookUrl: String, close: () -> U
     }
 }
 
+/** 正文规则读「书籍变量」的书源才显示这一项 */
+private fun BookSource.usesBookVariable(): Boolean =
+    listOfNotNull(ruleContent?.content, ruleContent?.subContent).any { BOOK_VARIABLE in it }
+
+private val BOOK_VARIABLE = Regex("getVariable\\(\\s*['\"]custom")
+
+/** 简介里的按钮要靠网页打开，这里只留文字 */
+private val HTML_BUTTON = Regex("<button.*?</button>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+
 private fun htmlToText(html: String): String = if ('<' in html) {
-    androidx.core.text.HtmlCompat.fromHtml(html, androidx.core.text.HtmlCompat.FROM_HTML_MODE_COMPACT).toString().trim()
+    androidx.core.text.HtmlCompat.fromHtml(html.replace(HTML_BUTTON, ""), androidx.core.text.HtmlCompat.FROM_HTML_MODE_COMPACT).toString().trim()
 } else {
     html.trim()
 }

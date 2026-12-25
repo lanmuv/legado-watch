@@ -28,7 +28,6 @@ class WatchInitProvider : ContentProvider() {
         val sp = ctx.getSharedPreferences("${ctx.packageName}_preferences", Context.MODE_PRIVATE)
         val edit = sp.edit()
         if (sp.getInt(KEY_DEFAULTS_VERSION, 0) < 1) {
-            edit.putInt(KEY_DEFAULTS_VERSION, 1)
             edit.putString(PreferKey.themeMode, "2") // 深色，OLED 省电
             edit.putBoolean(PreferKey.hideStatusBar, true)
             edit.putBoolean(PreferKey.hideNavigationBar, true)
@@ -38,6 +37,12 @@ class WatchInitProvider : ContentProvider() {
             edit.putInt(PreferKey.threadCount, 6)
             edit.putInt(PreferKey.preDownloadNum, 5)
             edit.putBoolean(PreferKey.readAloudFloatingUi, false)
+        }
+        if (sp.getInt(KEY_DEFAULTS_VERSION, 0) < 2) {
+            edit.putInt(KEY_DEFAULTS_VERSION, 2)
+            // 手表熄屏后很快休眠，不保持唤醒的话朗读和听书会断
+            listOf(PreferKey.readAloudWakeLock, PreferKey.audioPlayWakeLock)
+                .filterNot(sp::contains).forEach { edit.putBoolean(it, true) }
         }
         if (sp.getString(PreferKey.defaultBookTreeUri, null).isNullOrBlank()) {
             // 网页传书的保存位置：应用自己的目录，不需要存储权限

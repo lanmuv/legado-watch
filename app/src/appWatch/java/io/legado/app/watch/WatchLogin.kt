@@ -93,13 +93,27 @@ internal object WatchLogin {
         // 登录项会被脚本反复重建，跟着处理每个新加进来的输入框
         flexbox.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
             override fun onChildViewAdded(parent: View?, child: View) {
-                child.post { redirectInput(activity, child) }
+                child.post { adaptItem(activity, child) }
             }
 
             override fun onChildViewRemoved(parent: View?, child: View?) = Unit
         })
-        for (i in 0 until flexbox.childCount) redirectInput(activity, flexbox.getChildAt(i))
+        for (i in 0 until flexbox.childCount) adaptItem(activity, flexbox.getChildAt(i))
     }
+
+    private fun adaptItem(activity: Activity, item: View) {
+        if (item is TextView) {
+            // 半宽按钮留白太多，四个字就被截成省略号
+            val side = (4 * systemDensity()).toInt()
+            item.setPadding(side, item.paddingTop, side, item.paddingBottom)
+            item.maxLines = 2
+        } else {
+            redirectInput(activity, item)
+        }
+    }
+
+    /** 邮箱、账号这类内容用中文输入法打，标点会变成全角，直接打开英文键盘 */
+    private val asciiFields = Regex("邮箱|账号|帐号|手机|token|cookie|mail|user|key|url|网址|地址", RegexOption.IGNORE_CASE)
 
     @SuppressLint("ClickableViewAccessibility")
     private fun redirectInput(activity: Activity, item: View) {
@@ -117,7 +131,7 @@ internal object WatchLogin {
                     val title = (item as? TextInputLayout)?.hint?.toString().orEmpty()
                     showTextInput(
                         activity,
-                        TextRequest(title, edit.text.toString(), ascii = password, password = password) {
+                        TextRequest(title, edit.text.toString(), ascii = password || asciiFields.containsMatchIn(title), password = password) {
                             // 输入法可能在末尾带进空格或换行，账号密码多一个字符就登不上
                             edit.setText(it.trim())
                         },
@@ -134,7 +148,7 @@ internal object WatchLogin {
 
     private fun row(top: Int) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = top }
 
-    private fun label(activity: Activity, text: String, dp: Float) = TextView(activity).apply {
+    internal fun label(activity: Activity, text: String, dp: Float) = TextView(activity).apply {
         this.text = text
         setTextColor(Color.WHITE)
         setTextSize(TypedValue.COMPLEX_UNIT_PX, dp * systemDensity())
@@ -142,7 +156,7 @@ internal object WatchLogin {
         maxLines = 2
     }
 
-    private fun pill(activity: Activity, text: String, color: Int, textColor: Int, onClick: (TextView) -> Unit) =
+    internal fun pill(activity: Activity, text: String, color: Int, textColor: Int, onClick: (TextView) -> Unit) =
         label(activity, text, 14f).apply {
             setTextColor(textColor)
             minHeight = (42 * systemDensity()).toInt()

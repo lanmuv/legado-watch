@@ -1096,6 +1096,7 @@ interface JsExtensions : JsEncodeUtils {
      */
     fun toast(msg: Any?) {
         rhinoContextOrNull?.ensureActive()
+        if (WatchMode.ui?.showNotice(getTag().orEmpty(), msg.toString()) == true) return
         val source = getSource()
         val (ruleType, ruleLine) = extractRuleInfo()
         val toastContext = ToastContext(
@@ -1116,6 +1117,7 @@ interface JsExtensions : JsEncodeUtils {
      */
     fun longToast(msg: Any?) {
         rhinoContextOrNull?.ensureActive()
+        if (WatchMode.ui?.showNotice(getTag().orEmpty(), msg.toString()) == true) return
         val source = getSource()
         val (ruleType, ruleLine) = extractRuleInfo()
         val toastContext = ToastContext(

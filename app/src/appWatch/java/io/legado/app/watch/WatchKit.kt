@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
@@ -39,6 +41,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -451,13 +454,18 @@ fun RoundButton(
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    // 按钮下面的文字也能点，按下的水波只画在圆里
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        Modifier.combinedClickable(interaction, indication = null, enabled = enabled, onClick = onClick, onLongClick = onLongClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Box(
             Modifier
                 .size(size)
                 .clip(CircleShape)
                 .background(if (filled) WColors.accent else WColors.surface)
-                .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick),
+                .indication(interaction, ripple()),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

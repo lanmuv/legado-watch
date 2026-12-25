@@ -310,7 +310,7 @@ private fun ImeField(
 }
 
 /** 一行按键：label 为显示文字，weight 为相对宽度 */
-private class K(val label: String, val weight: Float = 1f, val icon: ImageVector? = null, val dark: Boolean = false, val long: (() -> Unit)? = null, val tap: () -> Unit)
+private class K(val label: String, val weight: Float = 1f, val icon: ImageVector? = null, val dark: Boolean = false, val on: Boolean = false, val long: (() -> Unit)? = null, val tap: () -> Unit)
 
 /**
  * 内置英文键盘（全屏）。圆屏每一行可用宽度不同：按该行中心离圆心的距离算出弦长，
@@ -328,18 +328,30 @@ private fun AsciiLayout(
     onCancel: () -> Unit,
     onDone: () -> Unit,
 ) {
-    var page by remember { mutableStateOf(0) } // 0 小写 1 大写 2 符号
-    fun chars(s: String) = s.map { c -> K(c.toString()) { onKey(c.toString()) } }
+    var page by remember { mutableStateOf(0) } // 0 小写 1 大写（只管下一个字母） 2 符号 3 大写锁定
+    fun chars(s: String) = s.map { c ->
+        K(c.toString()) {
+            onKey(c.toString())
+            if (page == 1 && c.isLetter()) page = 0
+        }
+    }
     val letters = when (page) {
         2 -> listOf("1234567890", "!@#$%^&*()", "~`=+[]{}|\\", ";:'\",<>?")
-        1 -> listOf("1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM")
+        1, 3 -> listOf("1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM")
         else -> listOf("1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm")
     }
     val rows: List<List<K>> = listOf(
         chars(letters[0]),
         chars(letters[1]),
         chars(letters[2]),
-        listOf(K(if (page == 1) "⇩" else "⇧", 1.4f, dark = true) { page = if (page == 1) 0 else 1 }) +
+        listOf(K(if (page == 3) "⇪" else "⇧", 1.4f, dark = true, on = page == 1 || page == 3) {
+            // 按一下只大写一个字母，再按一下锁定
+            page = when (page) {
+                1 -> 3
+                3 -> 0
+                else -> 1
+            }
+        }) +
             chars(letters[3]) +
             listOf(K("⌫", 1.4f, icon = Icons.AutoMirrored.Rounded.Backspace, dark = true, long = onClear, tap = onDelete)),
         listOf(K(if (page == 2) "abc" else "#+=", 1.5f, dark = true) { page = if (page == 2) 0 else 2 }) +
@@ -420,7 +432,7 @@ private fun AsciiLayout(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun KeyCell(k: K, modifier: Modifier, accent: Color) {
-    val primary = k.label == "确定"
+    val primary = k.label == "确定" || k.on
     Box(
         modifier
             .fillMaxHeight()
@@ -438,7 +450,7 @@ private fun KeyCell(k: K, modifier: Modifier, accent: Color) {
         if (k.icon != null) {
             Icon(k.icon, k.label, Modifier.size(14.dp), tint = if (primary) Color.Black else Color.White)
         } else {
-            Text(k.label, fontSize = if (k.label.length > 1) 10.sp else 13.sp, color = Color.White, maxLines = 1)
+            Text(k.label, fontSize = if (k.label.length > 1) 10.sp else 13.sp, color = if (primary) Color.Black else Color.White, maxLines = 1)
         }
     }
 }
