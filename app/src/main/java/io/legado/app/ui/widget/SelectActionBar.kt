@@ -22,6 +22,7 @@ import io.legado.app.lib.theme.transparentNavBar
 import io.legado.app.utils.ColorUtils
 import io.legado.app.utils.applyNavigationBarPadding
 import io.legado.app.utils.visible
+import io.legado.app.watch.WatchMode
 
 
 @Suppress("unused")
@@ -58,6 +59,16 @@ class SelectActionBar @JvmOverloads constructor(
             binding.btnSelectActionMain.setOnClickListener { callBack?.onClickSelectBarMainAction() }
             binding.ivMenuMore.setOnClickListener { selMenu?.show() }
             applyNavigationBarPadding()
+            if (WatchMode.enabled) {
+                // 手表上放不下「全选（n/m）」，会竖排成很高一条，把上面的列表挤没
+                binding.cbSelectedAll.maxLines = 1
+                listOf(binding.btnRevertSelection, binding.btnSelectActionMain).forEach {
+                    // 两个属性都要清：前者是 TextView 的，后者是 View 的
+                    it.minWidth = 0
+                    it.minimumWidth = 0
+                }
+                binding.btnSelectActionMain.maxLines = 1
+            }
         }
     }
 
@@ -106,6 +117,10 @@ class SelectActionBar @JvmOverloads constructor(
                 selectCount,
                 allCount
             )
+        }
+        if (WatchMode.enabled) {
+            cbSelectedAll.contentDescription = cbSelectedAll.text
+            cbSelectedAll.text = "$selectCount/$allCount"
         }
         setMenuClickable(selectCount > 0)
     }

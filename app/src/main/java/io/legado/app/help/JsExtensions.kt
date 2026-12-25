@@ -83,6 +83,7 @@ import io.legado.app.help.config.ThemeConfig
 import io.legado.app.model.debug.ToastContext
 import io.legado.app.model.debug.ToastRuleType
 import io.legado.app.model.debug.ToastSourceType
+import io.legado.app.watch.WatchMode
 
 /**
  * js扩展类, 在js中通过java变量调用
@@ -694,6 +695,8 @@ interface JsExtensions : JsEncodeUtils {
 
     @JavascriptInterface
     fun getWebViewUA(): String {
+        // 没有网页组件的手表取不到，退回到软件自己的 UA
+        if (!WatchMode.hasWebView(appCtx)) return AppConfig.userAgent
         return WebSettings.getDefaultUserAgent(appCtx)
     }
 

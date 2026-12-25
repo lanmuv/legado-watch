@@ -144,6 +144,7 @@ import androidx.compose.runtime.setValue
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.widget.components.BookBottomSheet
 import io.legado.app.ui.widget.refreshTopBarContentColor
+import io.legado.app.watch.WatchMode
 
 class BookInfoActivity :
     VMBaseActivity<ActivityBookInfoBinding, BookInfoViewModel>(toolBarTheme = Theme.Dark, showOpenMenuIcon = false),
@@ -800,6 +801,7 @@ class BookInfoActivity :
      * 本方法内不再触碰 SharedJsScope 相关的同步接口，避免主线程重新陷入 runBlocking。
      */
     private fun bindUseWebIntro(html: String, source: BookSource?) {
+        if (WatchMode.webViewMissing(this)) return
         val pooledWebView = this.pooledWebView ?: let {
             val pooledWebView = WebViewPool.acquire(this, Scope.INLINE)
             val webView = pooledWebView.realWebView

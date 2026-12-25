@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="WatchTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+    <style name="WatchTheme" parent="AppTheme.Dark">
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:colorBackground">@android:color/black</item>
         <!-- 右滑返回由界面自己处理，避免和左右翻页冲突 -->

@@ -2,9 +2,11 @@ package io.legado.app.watch
 
 import android.app.Dialog
 import android.content.Context
+import android.content.pm.PackageManager
 import android.util.DisplayMetrics
 import io.legado.app.BuildConfig
 import io.legado.app.ui.book.read.ReadBookActivity
+import io.legado.app.utils.toastOnUi
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -40,6 +42,19 @@ object WatchMode {
 
     @JvmStatic
     var ui: WatchUi? = null
+
+    fun hasWebView(context: Context): Boolean =
+        !enabled || context.packageManager.hasSystemFeature(PackageManager.FEATURE_WEBVIEW)
+
+    /**
+     * 手表系统可能没有网页组件，这时创建 WebView 会直接闪退。
+     * 没有时提示一声并返回 true，调用方不再打开网页。
+     */
+    fun webViewMissing(context: Context): Boolean {
+        if (hasWebView(context)) return false
+        context.toastOnUi("这块手表的系统没有网页组件，打不开网页")
+        return true
+    }
 
     /**
      * 按窗口形状判断圆屏：圆屏手表的窗口是正方形。

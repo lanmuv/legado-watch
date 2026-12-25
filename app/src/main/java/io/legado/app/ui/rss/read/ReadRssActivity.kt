@@ -105,6 +105,7 @@ import io.legado.app.help.webView.WebViewPool.BLANK_HTML
 import io.legado.app.help.webView.WebViewPool.DATA_HTML
 import io.legado.app.model.Download
 import io.legado.app.model.VideoPlay
+import io.legado.app.watch.WatchMode
 import kotlinx.coroutines.Dispatchers.IO
 import java.lang.ref.WeakReference
 import splitties.systemservices.powerManager
@@ -280,6 +281,10 @@ class ReadRssActivity :
     }
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
+        if (WatchMode.webViewMissing(this)) {
+            finish()
+            return
+        }
         pooledWebView = WebViewPool.acquire(this)
         currentWebView = pooledWebView.realWebView
         binding.webViewContainer.addView(currentWebView)
@@ -726,7 +731,7 @@ class ReadRssActivity :
     override fun onDestroy() {
         // 取消挂起的文件选择回调并清理拍照临时目录
         fileChooserHelper.onDestroy()
-        WebViewPool.release(pooledWebView)
+        if (::pooledWebView.isInitialized) WebViewPool.release(pooledWebView)
         super.onDestroy()
     }
 

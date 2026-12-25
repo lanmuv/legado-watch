@@ -11,7 +11,6 @@ import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -28,9 +27,6 @@ object Crown {
     private class Target(val owner: Any, val activity: Activity?, val handler: (Float) -> Unit)
 
     private val targets = mutableListOf<Target>()
-
-    /** 最近的原始事件，设置页「表冠诊断」用 */
-    val log = mutableStateListOf<String>()
 
     private val keyStep = mapOf(
         KeyEvent.KEYCODE_DPAD_DOWN to 1,
@@ -62,7 +58,6 @@ object Crown {
         if (ev.action != MotionEvent.ACTION_SCROLL) return null
         val scroll = ev.getAxisValue(MotionEvent.AXIS_SCROLL)
         val vertical = ev.getAxisValue(MotionEvent.AXIS_VSCROLL)
-        record("滚动 0x${Integer.toHexString(ev.source)} ${"%.2f".format(scroll)} / ${"%.2f".format(vertical)}")
         val raw = when {
             ev.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER) && scroll != 0f -> scroll
             scroll != 0f -> scroll
@@ -77,7 +72,6 @@ object Crown {
     fun pixels(ctx: Context, ev: KeyEvent): Float? {
         val dir = keyStep[ev.keyCode] ?: return null
         if (ev.action != KeyEvent.ACTION_DOWN) return 0f
-        record("按键 ${KeyEvent.keyCodeToString(ev.keyCode)}")
         return dir * 48f * systemDensity() * factor(ctx)
     }
 
@@ -88,11 +82,6 @@ object Crown {
             else -> 1f
         }
         return if (WatchPrefs.crownReverse(ctx)) -speed else speed
-    }
-
-    private fun record(line: String) {
-        log.add(0, line)
-        if (log.size > 12) log.removeAt(log.lastIndex)
     }
 }
 

@@ -53,6 +53,7 @@ import io.legado.app.utils.MD5Utils
 import io.legado.app.utils.longSnackbar
 import io.legado.app.utils.openUrl
 import io.legado.app.utils.startActivity
+import io.legado.app.watch.WatchMode
 
 /**
  * `useweb` 内容的进程内高度缓存。
@@ -85,6 +86,7 @@ internal fun ExploreUseWebContent(
     }
     val source = bookSource ?: return
     val context = LocalContext.current
+    if (remember { WatchMode.webViewMissing(context) }) return
     val density = LocalDensity.current
     val loadingHeightPx = with(density) { AppDimens.exploreWebLoadingHeight.roundToPx() }
     val infoMap = remember(sourceUrl, controller) { controller.infoMap(sourceUrl) }

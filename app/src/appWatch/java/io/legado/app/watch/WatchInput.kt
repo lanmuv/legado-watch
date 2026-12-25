@@ -1,5 +1,6 @@
 package io.legado.app.watch
 
+import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
@@ -11,6 +12,7 @@ import android.view.Gravity
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import androidx.activity.ComponentDialog
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -45,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
@@ -74,10 +77,26 @@ data class TextRequest(
     /** 默认打开内置英文键盘（输入网址用） */
     val ascii: Boolean = false,
     val hint: String = "",
+    /** 密码：不让输入法联想和记忆 */
+    val password: Boolean = false,
     val onDone: (String) -> Unit,
 )
 
 fun Overlays.input(req: TextRequest) = push { close -> TextInputScreen(req, close) }
+
+/** 给不是 Compose 写的页面用：全屏弹出同一套输入界面 */
+fun showTextInput(activity: Activity, req: TextRequest) {
+    val dialog = ComponentDialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+    val view = ComposeView(activity).apply {
+        setContent {
+            WatchTheme {
+                SwipeToClose(onClose = dialog::dismiss) { TextInputScreen(req, dialog::dismiss) }
+            }
+        }
+    }
+    dialog.setContentView(view)
+    dialog.show()
+}
 
 private fun clipboardText(ctx: Context): String {
     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -170,6 +189,7 @@ private fun ImeLayout(
             value = value,
             onValue = onValue,
             hint = req.hint,
+            password = req.password,
             accent = WColors.accent.toArgb(),
             modifier = Modifier
                 .fillMaxWidth()
@@ -210,6 +230,7 @@ private fun ImeField(
     value: TextFieldValue,
     onValue: (TextFieldValue) -> Unit,
     hint: String,
+    password: Boolean,
     accent: Int,
     modifier: Modifier,
 ) {
@@ -234,7 +255,13 @@ private fun ImeField(
                 }
                 // 多行排版，但告诉输入法的类型不带 MULTI_LINE，输入法才显示「完成」键而不是换行
                 isSingleLine = false
-                setRawInputType(InputType.TYPE_CLASS_TEXT)
+                setRawInputType(
+                    if (password) {
+                        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                    } else {
+                        InputType.TYPE_CLASS_TEXT
+                    },
+                )
                 imeOptions = EditorInfo.IME_ACTION_DONE
                 setText(value.text)
                 setSelection(value.selection.min.coerceIn(0, length()), value.selection.max.coerceIn(0, length()))

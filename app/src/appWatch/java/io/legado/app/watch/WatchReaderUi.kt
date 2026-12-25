@@ -10,6 +10,7 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Pause
@@ -216,6 +217,7 @@ private fun ReaderMenu(activity: ReadBookActivity, close: () -> Unit) {
                 RoundButton(
                     if (aloudPlaying) Icons.Rounded.Pause else Icons.Rounded.Headphones,
                     "朗读",
+                    size = 42.dp,
                     label = if (aloudPlaying) "暂停" else "朗读",
                 ) {
                     postEvent(EventBus.MEDIA_BUTTON, true)
@@ -223,18 +225,23 @@ private fun ReaderMenu(activity: ReadBookActivity, close: () -> Unit) {
                     close()
                 }
                 if (BaseReadAloudService.isRun) {
-                    RoundButton(Icons.Rounded.Stop, "停止朗读", label = "停止") {
+                    RoundButton(Icons.Rounded.Stop, "停止朗读", size = 42.dp, label = "停止") {
                         ReadAloud.stop(activity)
                         close()
                     }
+                } else {
+                    RoundButton(Icons.Rounded.Timer, "自动翻页", size = 42.dp, label = "自动翻页") {
+                        close()
+                        activity.autoPage()
+                    }
                 }
-                RoundButton(Icons.Rounded.Timer, "自动翻页", label = "自动翻页") {
-                    close()
-                    activity.autoPage()
-                }
-                RoundButton(Icons.Rounded.BookmarkAdd, "加书签", label = "书签") {
+                RoundButton(Icons.Rounded.BookmarkAdd, "加书签", size = 42.dp, label = "书签") {
                     addBookmark(activity)
                     close()
+                }
+                RoundButton(Icons.AutoMirrored.Rounded.Logout, "退出阅读", size = 42.dp, label = "退出") {
+                    close()
+                    activity.finish()
                 }
             }
         }

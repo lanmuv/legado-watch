@@ -84,6 +84,8 @@ import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.get
 import io.legado.app.utils.writeBytes
+import io.legado.app.watch.WatchMode
+import splitties.init.appCtx
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.runBlocking
@@ -168,6 +170,7 @@ class BottomWebViewDialog() :
     }
 
     override fun show(manager: FragmentManager, tag: String?) {
+        if (WatchMode.webViewMissing(appCtx)) return
         kotlin.runCatching {
             manager.beginTransaction().remove(this).commit()
             super.show(manager, tag)

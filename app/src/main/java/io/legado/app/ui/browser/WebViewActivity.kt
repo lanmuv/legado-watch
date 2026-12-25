@@ -73,6 +73,7 @@ import io.legado.app.help.webView.WebJsExtensions.Companion.nameCache
 import io.legado.app.ui.widget.dialog.CookieViewerDialog
 import io.legado.app.utils.showDialogFragment
 import io.legado.app.utils.toastOnUi
+import io.legado.app.watch.WatchMode
 
 
 /**
@@ -117,6 +118,12 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
      * 从 WebViewPool 获取 WebView 实例，加载 URL 或 HTML 内容
      */
     override fun onActivityCreated(savedInstanceState: Bundle?) {
+        if (WatchMode.webViewMissing(this)) {
+            // 等着验证结果的书源要立刻得到答复，否则会一直等到超时
+            viewModel.sourceOrigin = intent.getStringExtra("sourceOrigin") ?: ""
+            finish()
+            return
+        }
         pooledWebView = WebViewPool.acquire(this)
         currentWebView = pooledWebView.realWebView
         binding.webViewContainer.addView(currentWebView)
@@ -467,7 +474,7 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
     override fun onDestroy() {
         // 取消挂起的文件选择回调并清理拍照临时目录
         fileChooserHelper.onDestroy()
-        WebViewPool.release(pooledWebView)
+        if (::pooledWebView.isInitialized) WebViewPool.release(pooledWebView)
         super.onDestroy()
     }
 

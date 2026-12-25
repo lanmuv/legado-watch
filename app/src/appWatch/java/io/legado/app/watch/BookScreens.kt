@@ -112,8 +112,9 @@ fun SearchScreen() {
     }
 }
 
+/** 搜索结果和发现列表共用的一行 */
 @Composable
-private fun SearchRow(book: SearchBook, inShelf: Boolean, onClick: () -> Unit) {
+internal fun SearchRow(book: SearchBook, inShelf: Boolean, onClick: () -> Unit) {
     Card(padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp), onClick = onClick) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Cover(book.coverUrl, book.origin, 34.dp)

@@ -3,11 +3,14 @@
     <!-- AppCompat 在手表上把对话框改成全屏，圆屏会切掉标题；改回悬浮，尺寸由 LegacyScreenAdapter 收进圆内 -->
     <style name="Base.Theme.AppCompat.Dialog" parent="Base.V7.Theme.AppCompat.Dialog">
         <item name="android:windowIsFloating">true</item>
+        <item name="android:windowSwipeToDismiss">false</item>
     </style>
     <style name="Base.Theme.AppCompat.Light.Dialog" parent="Base.V7.Theme.AppCompat.Light.Dialog">
         <item name="android:windowIsFloating">true</item>
+        <item name="android:windowSwipeToDismiss">false</item>
     </style>
     <style name="Base.ThemeOverlay.AppCompat.Dialog" parent="Base.V7.ThemeOverlay.AppCompat.Dialog">
         <item name="android:windowIsFloating">true</item>
+        <item name="android:windowSwipeToDismiss">false</item>
     </style>
 </resources>

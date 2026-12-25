@@ -16,6 +16,8 @@ import io.legado.app.help.http.api.CookieManagerInterface
 import io.legado.app.utils.NetworkUtils
 import io.legado.app.utils.removeCookie
 import io.legado.app.utils.splitNotBlank
+import io.legado.app.watch.WatchMode
+import splitties.init.appCtx
 
 @Keep
 object CookieStore : CookieManagerInterface {
@@ -96,7 +98,10 @@ object CookieStore : CookieManagerInterface {
         appDb.cookieDao.delete(domain)
         CacheManager.deleteMemory("${domain}_cookie")
         CacheManager.deleteMemory("${domain}_session_cookie")
-        android.webkit.CookieManager.getInstance().removeCookie(url)
+        // 书源的登录脚本常会先清 Cookie，没有网页组件的手表上不能因此报错
+        if (WatchMode.hasWebView(appCtx)) {
+            android.webkit.CookieManager.getInstance().removeCookie(url)
+        }
     }
 
     override fun cookieToMap(cookie: String): MutableMap<String, String> {

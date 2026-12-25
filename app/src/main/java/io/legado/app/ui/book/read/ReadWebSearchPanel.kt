@@ -48,6 +48,7 @@ import io.legado.app.utils.openUrl
 import io.legado.app.utils.setDarkeningAllowed
 import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.visible
+import io.legado.app.watch.WatchMode
 import kotlin.math.roundToInt
 
 /**
@@ -163,6 +164,7 @@ class ReadWebSearchPanel @JvmOverloads constructor(
         if (normalizedQuery.isEmpty()) {
             return
         }
+        if (WatchMode.webViewMissing(context)) return
         ensureWebView()
         webView.resumeTimers()
         webView.onResume()

@@ -17,6 +17,7 @@ class WatchInitProvider : ContentProvider() {
     override fun onCreate(): Boolean {
         val ctx = context ?: return false
         writeDefaults(ctx)
+        skipPhoneHelp(ctx)
         WatchMode.ui = WatchReaderUi
         (ctx.applicationContext as? Application)?.registerActivityLifecycleCallbacks(LegacyScreenAdapter)
         return true
@@ -47,6 +48,16 @@ class WatchInitProvider : ContentProvider() {
         edit.commit()
     }
 
+    /** 各页面第一次打开会先弹一篇手机版长帮助，标记成已看过；存放位置和键名见 LocalConfig */
+    private fun skipPhoneHelp(ctx: Context) {
+        val sp = ctx.getSharedPreferences("local_plus", Context.MODE_PRIVATE)
+        val missing = HELP_KEYS.filter { sp.getInt(it, 0) < 1 }
+        if (missing.isEmpty()) return
+        val edit = sp.edit()
+        missing.forEach { edit.putInt(it, 1) }
+        edit.apply()
+    }
+
     override fun query(
         uri: Uri,
         projection: Array<out String>?,
@@ -67,6 +78,14 @@ class WatchInitProvider : ContentProvider() {
 
     companion object {
         private const val KEY_DEFAULTS_VERSION = "watchDefaultsVersion"
+        private val HELP_KEYS = listOf(
+            "readHelpVersion",
+            "backupHelpVersion",
+            "readMenuHelpVersion",
+            "bookSourceHelpVersion",
+            "webDavBookHelpVersion",
+            "ruleHelpVersion",
+        )
 
         fun booksDir(ctx: Context) = ctx.getExternalFilesDir("books")?.apply { mkdirs() }
     }

@@ -8,6 +8,10 @@
 - `app/src/main/.../watch/WatchMode.kt`：主工程询问手表界面的唯一入口，其他渠道不受影响。
 - `app/src/main/.../page/provider/RoundPageGeometry.kt`：正文每行按所在高度的弦长排版。上下滚动模式没有固定行高位置，改用固定左右边距。
 - `LegacyScreenAdapter.kt`：没有重做的手机页面缩小显示、缩进到圆内，并让表冠能滚动。
+- `SwipeBack.kt`：手机页面和弹窗的右滑返回。系统自带的右滑关闭在 `Base.AppTheme` 里关掉了，否则会和左右翻页冲突。
+- `WatchLogin.kt`：书源登录的圆屏布局。
+
+手表系统可能没有 WebView。新增打开网页的入口时，先用 `WatchMode.webViewMissing()` 判断，否则会闪退。
 
 ## 构建
 
@@ -17,7 +21,7 @@
 scripts/watch-remote.sh                                   # 正式包
 scripts/watch-remote.sh :app:testAppWatchReleaseUnitTest --tests '*RoundPageGeometryTest'
 scripts/watch-emulator.sh start                           # 圆屏模拟器，用完 stop
+scripts/watch-release.sh "更新说明"                       # 发布到对象存储，应用内「检查更新」读取
 ```
 
-scripts/watch-release.sh "更新说明"                      # 发布到对象存储，应用内「检查更新」读取
 版本号在 `watch.properties`。签名密钥只在构建服务器 `/root/legado-watch-signing`，丢失后无法覆盖安装升级，请自行备份。

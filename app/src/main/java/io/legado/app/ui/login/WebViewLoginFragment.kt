@@ -37,6 +37,7 @@ import io.legado.app.utils.snackbar
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import androidx.core.net.toUri
 import io.legado.app.help.webView.WebViewPool
+import io.legado.app.watch.WatchMode
 
 class WebViewLoginFragment : BaseFragment(R.layout.fragment_web_view_login) {
 
@@ -52,6 +53,10 @@ class WebViewLoginFragment : BaseFragment(R.layout.fragment_web_view_login) {
 
     override fun onFragmentCreated(view: View, savedInstanceState: Bundle?) {
         setSupportToolbar(binding.titleBar.toolbar)
+        if (WatchMode.webViewMissing(requireContext())) {
+            activity?.finish()
+            return
+        }
         viewModel.source?.let {
             binding.titleBar.title = getString(R.string.login_source, it.getTag())
             initWebView(it)

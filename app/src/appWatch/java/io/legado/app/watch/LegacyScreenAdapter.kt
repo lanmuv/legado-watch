@@ -23,9 +23,11 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
 import androidx.recyclerview.widget.RecyclerView
+import io.legado.app.base.BaseActivity
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.book.manga.ReadMangaActivity
 import io.legado.app.ui.book.read.page.entities.PageDirection
+import io.legado.app.ui.login.SourceLoginDialog
 import io.legado.app.ui.video.VideoPlayerActivity
 import kotlin.math.abs
 import kotlin.math.min
@@ -34,13 +36,13 @@ import kotlin.math.min
  * 让没有重做的手机版页面在圆屏上可用：
  * - 内容整体缩进到圆内，顶栏的返回键和菜单不会落在圆外；
  * - 弹窗限制大小并居中；
- * - 表冠滚动当前可见的列表，阅读页里翻页。
+ * - 表冠滚动当前可见的列表，阅读页里翻页；
+ * - 向右滑返回上一页：手表没有返回键，系统的侧滑返回又和左右翻页冲突，已经关掉。
  */
 object LegacyScreenAdapter : Application.ActivityLifecycleCallbacks {
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
         activity.window.callback = CrownCallback(activity, activity.window.callback)
-        if (activity is WatchActivity) return
         (activity as? FragmentActivity)?.supportFragmentManager
             ?.registerFragmentLifecycleCallbacks(DialogAdapter, true)
     }
@@ -60,7 +62,8 @@ object LegacyScreenAdapter : Application.ActivityLifecycleCallbacks {
         // 宽度取两侧缩进后的弦所在高度，顶栏正好放进圆里
         content.setPadding(side, (size * TOP_RATIO).toInt(), side, (size * BOTTOM_RATIO).toInt())
         content.clipToPadding = true
-        if (content.background == null) content.setBackgroundColor(Color.TRANSPARENT)
+        // 有些页面不继承 BaseActivity，窗口底色是灰的，缩进后四周会露出一圈灰边
+        if (activity !is BaseActivity<*>) content.setBackgroundColor(Color.BLACK)
     }
 
     private fun isRoundWindow(activity: Activity): Boolean {
@@ -82,7 +85,13 @@ object LegacyScreenAdapter : Application.ActivityLifecycleCallbacks {
     private object DialogAdapter : FragmentManager.FragmentLifecycleCallbacks() {
         override fun onFragmentStarted(fm: FragmentManager, f: Fragment) {
             val dialog = (f as? DialogFragment)?.dialog ?: return
-            fitDialog(f.requireActivity(), dialog)
+            val activity = f.requireActivity()
+            if (f is SourceLoginDialog && isRoundWindow(activity)) {
+                WatchLogin.adapt(activity, f)
+                attachCallback(activity, dialog)
+            } else {
+                fitDialog(activity, dialog)
+            }
         }
     }
 
@@ -108,17 +117,25 @@ object LegacyScreenAdapter : Application.ActivityLifecycleCallbacks {
         decor.post {
             if (decor.height > maxHeight) window.setLayout(window.attributes.width, maxHeight)
         }
+        attachCallback(activity, dialog)
+    }
+
+    private fun attachCallback(activity: Activity, dialog: Dialog) {
+        val window = dialog.window ?: return
         if (window.callback !is CrownCallback) {
-            window.callback = CrownCallback(activity, window.callback, decor)
+            window.callback = CrownCallback(activity, window.callback, dialog)
         }
     }
 
-    /** 在窗口层截获表冠事件 */
+    /** 在窗口层截获表冠和右滑返回 */
     private class CrownCallback(
         private val activity: Activity,
         private val base: Window.Callback,
-        private val root: View? = null,
+        private val dialog: Dialog? = null,
     ) : Window.Callback by base {
+
+        private val root: View? = dialog?.window?.decorView
+        private val swipe = SwipeBack(activity, dialog)
 
         private var pageAccumulated = 0f
         private var lastEventTime = 0L
@@ -135,6 +152,9 @@ object LegacyScreenAdapter : Application.ActivityLifecycleCallbacks {
             val px = Crown.pixels(activity, event) ?: return base.dispatchKeyEvent(event)
             return px == 0f || scroll(px) || base.dispatchKeyEvent(event)
         }
+
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean =
+            swipe.onTouch(event, base::dispatchTouchEvent)
 
         private fun scroll(px: Float): Boolean {
             // 手表界面（含阅读页菜单）里的列表优先

@@ -1,7 +1,8 @@
 package io.legado.app.watch
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -16,16 +17,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -40,9 +45,13 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +64,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -68,7 +78,9 @@ import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.ScalingLazyListState
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 object WColors {
@@ -145,7 +157,7 @@ fun OverlayHost(overlays: Overlays, root: @Composable () -> Unit) {
     }
 }
 
-/** 向右拖动超过三成宽度即关闭；同时挡住点击，不让它落到下层 */
+/** 向右拖动超过三成宽度或快速一甩即关闭；同时挡住点击，不让它落到下层 */
 @Composable
 fun SwipeToClose(
     enabled: Boolean = true,
@@ -153,28 +165,36 @@ fun SwipeToClose(
     onClose: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val offset = remember { Animatable(0f) }
+    // 位移必须同步写入：放进协程里写的话，抬手时排队中的写入会打断收尾动画，页面就停在半路
+    var offset by remember { mutableFloatStateOf(0f) }
+    var farthest by remember { mutableFloatStateOf(0f) }
+    var settling by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
+    val close by rememberUpdatedState(onClose)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = with(LocalDensity.current) { maxWidth.toPx() }
+        val flick = with(LocalDensity.current) { 400.dp.toPx() }
         Box(
             Modifier
                 .fillMaxSize()
-                .offset { IntOffset(offset.value.roundToInt(), 0) }
+                .offset { IntOffset(offset.roundToInt(), 0) }
                 .background(background)
                 .pointerInput(Unit) { detectTapGestures { } }
                 .draggable(
                     enabled = enabled,
                     orientation = Orientation.Horizontal,
                     state = rememberDraggableState { delta ->
-                        scope.launch { offset.snapTo((offset.value + delta).coerceAtLeast(0f)) }
+                        settling?.cancel()
+                        offset = (offset + delta).coerceIn(0f, width)
+                        farthest = max(farthest, offset)
                     },
                     onDragStopped = { velocity ->
-                        if (offset.value > width * 0.3f || velocity > 1500f) {
-                            offset.animateTo(width)
-                            onClose()
-                        } else {
-                            offset.animateTo(0f)
+                        val closing = swipeCloses(offset, farthest, width, velocity, flick)
+                        farthest = 0f
+                        settling?.cancel()
+                        settling = scope.launch {
+                            animate(offset, if (closing) width else 0f, animationSpec = tween(160)) { value, _ -> offset = value }
+                            if (closing) close()
                         }
                     },
                 ),
@@ -347,22 +367,75 @@ fun ToggleCard(title: String, checked: Boolean, subtitle: String? = null, onChan
                 }
             }
             Spacer(Modifier.width(8.dp))
-            Box(
-                Modifier
-                    .size(34.dp, 20.dp)
-                    .clip(CircleShape)
-                    .background(if (checked) WColors.accent else Color(0xFF45403B)),
-                contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
-            ) {
-                Box(
-                    Modifier
-                        .padding(2.dp)
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(if (checked) Color.Black else Color(0xFFC9C3BC)),
-                )
+            SwitchMark(checked)
+        }
+    }
+}
+
+@Composable
+private fun SwitchMark(checked: Boolean) {
+    Box(
+        Modifier
+            .size(34.dp, 20.dp)
+            .clip(CircleShape)
+            .background(if (checked) WColors.accent else Color(0xFF45403B)),
+        contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier
+                .padding(2.dp)
+                .size(16.dp)
+                .clip(CircleShape)
+                .background(if (checked) Color.Black else Color(0xFFC9C3BC)),
+        )
+    }
+}
+
+/** 左边点开详情，右边单独是开关，避免想看详情却误关 */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun SplitToggleCard(
+    title: String,
+    checked: Boolean,
+    subtitle: String? = null,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .clip(RoundedCornerShape(20.dp))
+            .background(WColors.surface),
+    ) {
+        Column(
+            Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                title,
+                color = if (checked) Color.White else WColors.dim,
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, color = WColors.dim, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        Box(
+            Modifier
+                .width(56.dp)
+                .fillMaxHeight()
+                .toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
+            contentAlignment = Alignment.Center,
+        ) { SwitchMark(checked) }
     }
 }
 

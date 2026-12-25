@@ -215,12 +215,14 @@ object Restore {
      * 选择性恢复：只恢复用户勾选的条目。
      *
      * @param selectedFiles 包内勾选的文件名集合（与包实际内容取交集）
+     * @param rethrow 出错时抛给调用方，由调用方提示；默认自行提示并记录日志
      */
     suspend fun restoreSelected(
         context: Context,
         path: String,
         selectedFiles: List<String>,
         policy: RestorePolicy = RestorePolicy.fromKey(AppConfig.restorePolicyKey),
+        rethrow: Boolean = false,
         onProgress: ((String) -> Unit)? = null,
     ) {
         LogUtils.d(TAG, "开始选择性恢复 path:$path files:${selectedFiles.joinToString()} policy:${policy.key}")
@@ -228,6 +230,7 @@ object Restore {
             try {
                 executeRestore(path, selectedFiles.toSet(), policy, onProgress)
             } catch (e: Exception) {
+                if (rethrow) throw e
                 appCtx.toastOnUi("恢复备份出错\n${e.localizedMessage}")
                 AppLog.put("选择性恢复备份出错\n${e.localizedMessage}", e)
             }

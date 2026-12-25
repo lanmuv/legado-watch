@@ -47,6 +47,8 @@
         <item name="android:popupMenuStyle">@style/Style.PopupMenu</item>
         <item name="android:statusBarColor">@color/transparent</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <!-- 手表系统默认允许右滑关闭页面，会和左右翻页冲突；返回手势由手表版自己处理。手机上本来就是关的 -->
+        <item name="android:windowSwipeToDismiss">false</item>
     </style>
 
     <style name="AppTheme.AppBarOverlay.Light" parent="ThemeOverlay.AppCompat.Light">

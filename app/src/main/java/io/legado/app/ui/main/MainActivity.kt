@@ -106,6 +106,7 @@ import io.legado.app.ui.about.UpdateDialog
 import io.legado.app.utils.StringUtils
 import io.legado.app.utils.clearClip
 import io.legado.app.utils.getClipText
+import io.legado.app.watch.WatchMode
 import kotlin.time.Duration.Companion.hours
 
 /**
@@ -339,6 +340,11 @@ class MainActivity :
         val menuItemId = fragmentIdToMenuItemId(realPositions[position])
         binding.bottomNavigationView.menu.findItem(menuItemId)?.isChecked = true
         onBackPressedDispatcher.addCallback(this) {
+            // 手表版的主界面是 WatchActivity，这里只是其中一页，返回就直接回去
+            if (WatchMode.enabled) {
+                finish()
+                return@addCallback
+            }
             val bsPos = bookshelfPosition()
             if (pagePosition != bsPos) {
                 binding.viewPagerMain.currentItem = bsPos
@@ -365,12 +371,15 @@ class MainActivity :
     override fun onPostCreate(savedInstanceState: Bundle?) {
         super.onPostCreate(savedInstanceState)
         lifecycleScope.launch {
-            // 隐私协议
-            if (!privacyPolicy()) return@launch
-            // 版本更新
-            upVersion()
-            // 设置本地密码
-            setLocalPassword()
+            // 手表版没有接 Firebase，自己检查更新，也不在进门时弹帮助和密码框
+            if (!WatchMode.enabled) {
+                // 隐私协议
+                if (!privacyPolicy()) return@launch
+                // 版本更新
+                upVersion()
+                // 设置本地密码
+                setLocalPassword()
+            }
             notifyAppCrash()
             // 备份同步
             backupSync()

@@ -1,0 +1,155 @@
+package io.legado.app.watch
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.text.InputType
+import android.util.TypedValue
+import android.view.GestureDetector
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowManager
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.appcompat.widget.Toolbar
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.widget.NestedScrollView
+import io.legado.app.R
+import io.legado.app.ui.login.SourceLoginDialog
+import io.legado.app.ui.widget.text.TextInputLayout
+
+/**
+ * 书源登录页的圆屏布局。
+ *
+ * 登录项由书源脚本动态生成，逻辑仍用 [SourceLoginDialog]，这里只换外壳：
+ * 整页滚动、底部有大号确认键；点输入框进入全屏输入页，不在小输入框里直接打字。
+ */
+internal object WatchLogin {
+
+    fun adapt(activity: Activity, fragment: SourceLoginDialog) {
+        val window = fragment.dialog?.window ?: return
+        window.setLayout(MATCH_PARENT, MATCH_PARENT)
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        val root = fragment.view as? ViewGroup ?: return
+        val flexbox = root.findViewById<ViewGroup>(R.id.flexbox) ?: return
+        val scroll = flexbox.parent as? NestedScrollView ?: return // 已经换过
+        val card = root.findViewById<LinearLayout>(R.id.vw_bg)
+        val toolbar = root.findViewById<Toolbar>(R.id.tool_bar)
+
+        // 原来点到卡片外面就关闭页面，圆屏上很容易误触
+        root.setOnClickListener(null)
+        root.isClickable = false
+        root.setPadding(0, 0, 0, 0)
+        root.setBackgroundColor(Color.BLACK)
+        card.background = null
+        card.layoutParams = card.layoutParams.apply { height = MATCH_PARENT }
+        toolbar.visibility = View.GONE
+        scroll.layoutParams = scroll.layoutParams.apply { height = MATCH_PARENT }
+
+        val size = activity.resources.displayMetrics.widthPixels
+        val gap = (6 * systemDensity()).toInt()
+        val column = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((size * 0.09f).toInt(), (size * 0.13f).toInt(), (size * 0.09f).toInt(), (size * 0.24f).toInt())
+        }
+        scroll.removeView(flexbox)
+        scroll.addView(column, MATCH_PARENT, WRAP_CONTENT)
+
+        fun menuAction(id: Int) {
+            toolbar.menu.performIdentifierAction(id, 0)
+        }
+
+        column.addView(
+            label(activity, toolbar.title?.toString().orEmpty(), 15f).apply {
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(size / 10, 0, size / 10, gap)
+            },
+        )
+        column.addView(flexbox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        column.addView(
+            pill(activity, "确认登录", WColors.accent.toArgb(), Color.BLACK) { button ->
+                // 书源脚本可能要联网几秒，结果由登录页用提示告知
+                button.text = "正在登录…"
+                button.isEnabled = false
+                button.postDelayed({
+                    button.text = "确认登录"
+                    button.isEnabled = true
+                }, 3000)
+                menuAction(R.id.menu_ok)
+            },
+            row(gap * 2),
+        )
+        val dark = WColors.surface.toArgb()
+        column.addView(pill(activity, "查看登录信息", dark, Color.WHITE) { menuAction(R.id.menu_show_login_header) }, row(gap * 2))
+        column.addView(pill(activity, "清除登录信息", dark, WColors.error.toArgb()) { menuAction(R.id.menu_del_login_header) }, row(gap))
+        column.addView(pill(activity, "日志", dark, Color.WHITE) { menuAction(R.id.menu_log) }, row(gap))
+
+        // 登录项会被脚本反复重建，跟着处理每个新加进来的输入框
+        flexbox.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+            override fun onChildViewAdded(parent: View?, child: View) {
+                child.post { redirectInput(activity, child) }
+            }
+
+            override fun onChildViewRemoved(parent: View?, child: View?) = Unit
+        })
+        for (i in 0 until flexbox.childCount) redirectInput(activity, flexbox.getChildAt(i))
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun redirectInput(activity: Activity, item: View) {
+        val edit = item.findViewById<EditText>(R.id.editText) ?: return
+        edit.isFocusable = false
+        edit.isFocusableInTouchMode = false
+        val tap = GestureDetector(
+            activity,
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onDown(e: MotionEvent) = true
+
+                override fun onSingleTapUp(e: MotionEvent): Boolean {
+                    val variation = edit.inputType and InputType.TYPE_MASK_VARIATION
+                    val password = variation == InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    val title = (item as? TextInputLayout)?.hint?.toString().orEmpty()
+                    showTextInput(
+                        activity,
+                        TextRequest(title, edit.text.toString(), ascii = password, password = password) {
+                            // 输入法可能在末尾带进空格或换行，账号密码多一个字符就登不上
+                            edit.setText(it.trim())
+                        },
+                    )
+                    return true
+                }
+            },
+        )
+        edit.setOnTouchListener { _, event ->
+            tap.onTouchEvent(event)
+            true
+        }
+    }
+
+    private fun row(top: Int) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = top }
+
+    private fun label(activity: Activity, text: String, dp: Float) = TextView(activity).apply {
+        this.text = text
+        setTextColor(Color.WHITE)
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, dp * systemDensity())
+        gravity = Gravity.CENTER
+        maxLines = 2
+    }
+
+    private fun pill(activity: Activity, text: String, color: Int, textColor: Int, onClick: (TextView) -> Unit) =
+        label(activity, text, 14f).apply {
+            setTextColor(textColor)
+            minHeight = (42 * systemDensity()).toInt()
+            background = GradientDrawable().apply {
+                cornerRadius = 21 * systemDensity()
+                setColor(color)
+            }
+            setOnClickListener { onClick(this) }
+        }
+}
