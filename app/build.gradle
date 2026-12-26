@@ -205,7 +205,8 @@ android {
     }
     buildTypes {
         release {
-            if (resolvedReleaseStoreFile != null) {
+            // GitHub 上用 -Punsigned 打手表包，拿回来再签名
+            if (resolvedReleaseStoreFile != null && !(watchRequested && project.hasProperty('unsigned'))) {
                 signingConfig = signingConfigs.myConfig
             }
             applicationIdSuffix = '.release'

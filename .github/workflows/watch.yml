@@ -1,0 +1,46 @@
+name: 手表版构建
+
+# 跑手表版的单元测试并打正式包。安装包没有签名：密钥只在作者手里，签名由 scripts/watch-release.sh 完成
+on:
+  push:
+    branches: ['watch', 'watch-*']
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+      - name: 单元测试
+        run: >
+          sh ./gradlew --console=plain -Punsigned :app:testAppWatchReleaseUnitTest
+          --tests 'io.legado.app.watch.*' --tests '*RoundPageGeometryTest' --tests '*RhinoInitDeadlockTest'
+      - name: 正式包
+        run: sh ./gradlew --console=plain -Punsigned :app:assembleAppWatchRelease
+      - name: 测试报告
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: app/build/reports/tests
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: app/build/outputs/apk/appWatch/release/*.apk
+          retention-days: 14
+          compression-level: 0
