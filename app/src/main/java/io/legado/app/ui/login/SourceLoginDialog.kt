@@ -957,7 +957,8 @@ class SourceLoginDialog :
                     }
                 } catch (e: Exception) {
                     AppLog.put("登录出错\n${e.localizedMessage}", e)
-                    context?.toastOnUi("登录出错\n${e.localizedMessage}")
+                    // 手表的登录页自己会显示原因，提示框会把整页盖住
+                    if (onLogging == null) context?.toastOnUi("登录出错\n${e.localizedMessage}")
                     e.printOnDebug()
                     error = e.localizedMessage ?: "没有说明原因"
                 }

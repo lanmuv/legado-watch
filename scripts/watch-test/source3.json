@@ -10,7 +10,7 @@
     "lastUpdateTime": 0,
     "respondTime": 180000,
     "searchUrl": "http://10.0.2.2:8099/search3?q={{key}}",
-    "exploreUrl": "[{\"title\": \"全部\", \"url\": \"http://10.0.2.2:8099/search3?q=all\"}, {\"title\": \"网页\", \"type\": \"html\", \"url\": \"<useweb><h2 id=h>发现页网页</h2><button id=b style=\\\"font-size:22px\\\">问书源</button><p id=o>还没点</p><script>b.onclick=function(){o.textContent=\\\"书源是 \\\"+source.getKey()+\\\" 取到 \\\"+java.ajax(\\\"http://10.0.2.2:8099/api/comments?p=explore\\\").length+\\\" 字\\\"}</script></useweb>\"}, {\"title\": \"文字\", \"type\": \"html\", \"url\": \"<usehtml><p>书源写的<b>说明</b></p></usehtml>\"}]",
+    "exploreUrl": "[{\"title\": \"全部\", \"url\": \"http://10.0.2.2:8099/search3?q=all\"}, {\"title\": \"网页\", \"type\": \"html\", \"url\": \"<useweb><h2 id=h>发现页网页</h2><button id=b style=\\\"font-size:22px\\\">问书源</button><p id=o>还没点</p><script>b.onclick=function(){o.textContent=\\\"变量 \\\"+(source.put('ev','存好了'),source.get('ev'))+\\\" 取到 \\\"+java.ajax(\\\"http://10.0.2.2:8099/api/comments?p=explore\\\").length+\\\" 字\\\"}</script></useweb>\"}, {\"title\": \"文字\", \"type\": \"html\", \"url\": \"<usehtml><p>书源写的<b>说明</b></p></usehtml>\"}]",
     "ruleSearch": {
       "bookList": ".item",
       "name": "a@text",
