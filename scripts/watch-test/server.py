@@ -14,10 +14,10 @@ class H(http.server.BaseHTTPRequestHandler):
         for k,v in h.items(): self.send_header(k.replace('_','-'),v)
         self.end_headers(); self.wfile.write(b)
     def do_POST(self): n=int(self.headers.get('Content-Length',0)); d=self.rfile.read(n); self.log_message(); self.out(HTML%('post','<div class=item><a href=/book>POST中文 '+urllib.parse.unquote(d.decode())+'</a></div><script>document.body.dataset.js="ran"</script>'),'text/html; charset=utf-8')
-    # /dav/ 是能登录、能列目录，但是空间满了写不进去的 WebDAV
+    # /dav/ 是能登录、能列目录，但是空间满了写不进去的 WebDAV；/davok/ 写得进去，但不保存
     def do_PROPFIND(self): self.rfile.read(int(self.headers.get('Content-Length',0))); self.log_message(); self.out('<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"></d:multistatus>','application/xml',207)
     def do_MKCOL(self): self.log_message(); self.out('',code=201)
-    def do_PUT(self): self.rfile.read(int(self.headers.get('Content-Length',0))); self.log_message(); self.out('full',code=507)
+    def do_PUT(self): self.rfile.read(int(self.headers.get('Content-Length',0))); self.log_message(); ok=self.path.startswith('/davok/'); self.out('' if ok else 'full',code=201 if ok else 507)
     def do_GET(self):
         self.log_message(); p=urllib.parse.urlparse(self.path); q=urllib.parse.parse_qs(p.query)
         ck=self.headers.get('Cookie') or ''
