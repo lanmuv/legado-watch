@@ -47,28 +47,46 @@ import kotlin.math.min
 
 /** 手表界面用到的全部颜色，由主题的背景色和强调色推算 */
 internal class WatchPalette(val background: Color, themeAccent: Color) {
-    val dark = background.luminance() < 0.35f
-    val text = if (dark) Color.White else Color(0xFF1B1A19)
+    /** 黑字和白字里选看得更清楚的那个 */
+    val dark = contrast(background, Color.White) > contrast(background, Color.Black)
+    val text = when {
+        dark -> Color.White
+        contrast(Color(0xFF1B1A19), background) >= TEXT_CONTRAST + 1 -> Color(0xFF1B1A19)
+        else -> Color.Black
+    }
 
-    /** 卡片、按钮：背景向文字色靠一点，再带一点强调色 */
-    val surface = mix(mix(background, text, if (dark) 0.10f else 0.06f), themeAccent, 0.03f)
+    /** 卡片、按钮：背景向文字色靠一点，再带一点强调色。中灰背景上这样会看不清字，改为往反方向靠 */
+    val surface = awayFromText(mix(mix(background, text, if (dark) 0.10f else 0.06f), themeAccent, 0.03f), TEXT_CONTRAST)
 
     /** 正在读的书这类要突出的卡片 */
-    val highlight = mix(surface, themeAccent, if (dark) 0.16f else 0.20f)
+    val highlight = awayFromText(mix(surface, themeAccent, if (dark) 0.16f else 0.20f), 4.5f)
 
     /** 进度条底、加减按钮、封面底、功能键 */
     val track = mix(background, text, if (dark) 0.21f else 0.15f)
 
     /** 有的主题强调色和背景太接近，直接拿来写字看不清，向文字色靠到够清楚为止 */
-    val accent = readable(themeAccent.compositeOver(background), surface, text, 4f)
+    val accent = readable(themeAccent.compositeOver(background), 4f)
 
     /** 放在强调色上面的文字和图标 */
     val onAccent = if (contrast(accent, Color.Black) >= contrast(accent, Color.White)) Color.Black else Color.White
-    val dim = readable(mix(background, text, 0.62f), surface, text, 4.5f)
+    val dim = readable(mix(background, text, 0.62f), 4.5f)
     val faint = mix(background, text, 0.45f)
-    val error = readable(if (dark) Color(0xFFF28B82) else Color(0xFFB3261E), surface, text, 4.5f)
+    val error = readable(if (dark) Color(0xFFF28B82) else Color(0xFFB3261E), 4.5f)
     val dangerSurface = mix(background, error, if (dark) 0.32f else 0.16f)
+
+    private fun awayFromText(color: Color, ratio: Float): Color {
+        val far = if (dark) Color.Black else Color.White
+        return steps { mix(color, far, it) }.firstOrNull { contrast(text, it) >= ratio } ?: far
+    }
+
+    /** 向文字色靠，直到在背景和卡片上都够清楚 */
+    private fun readable(color: Color, ratio: Float): Color =
+        steps { mix(color, text, it) }.firstOrNull { contrast(it, surface) >= ratio && contrast(it, background) >= ratio } ?: text
 }
+
+private const val TEXT_CONTRAST = 7f
+
+private fun steps(color: (Float) -> Color) = (0..10).asSequence().map { color(it / 10f) }
 
 private fun mix(from: Color, to: Color, part: Float) = Color(
     red = from.red + (to.red - from.red) * part,
@@ -80,16 +98,6 @@ internal fun contrast(a: Color, b: Color): Float {
     val first = a.luminance() + 0.05f
     val second = b.luminance() + 0.05f
     return max(first, second) / min(first, second)
-}
-
-private fun readable(color: Color, on: Color, text: Color, ratio: Float): Color {
-    var part = 0f
-    while (part < 1f) {
-        val current = mix(color, text, part)
-        if (contrast(current, on) >= ratio) return current
-        part += 0.1f
-    }
-    return text
 }
 
 /** 手表自带的主题：黑底省电，橙色强调 */

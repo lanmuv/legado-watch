@@ -1,5 +1,8 @@
 package io.legado.app.watch
 
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.Lifecycle
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -95,17 +98,22 @@ private fun WebServiceScreen() {
     val activity = LocalContext.current.findActivity() as Activity
     var running by remember { mutableStateOf(WebService.isRun) }
     var address by remember { mutableStateOf(if (WebService.isRun) WebService.hostAddress else "") }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(Unit) {
         if (!WebService.isRun) WebService.start(activity)
-        while (true) {
-            running = WebService.isRun
-            address = if (running) WebService.hostAddress else ""
-            delay(500)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                running = WebService.isRun
+                address = if (running) WebService.hostAddress else ""
+                // 等地址时查勤一点，之后只是留意有没有停掉或者换了网络
+                delay(if (address.startsWith("http")) 3_000 else 500)
+            }
         }
     }
     // 传书途中熄屏会断 Wi-Fi
-    DisposableEffect(Unit) {
-        activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    val serving = running && address.startsWith("http")
+    DisposableEffect(serving) {
+        if (serving) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
     val qr by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, address) {
@@ -133,7 +141,11 @@ private fun WebServiceScreen() {
                 item { Hint(address, WColors.text) }
                 item { Hint("手机或电脑连同一个 Wi-Fi，扫码或输入网址。网页上可以传书、编辑和导入书源。") }
                 item {
-                    ItemCard("停止服务", titleColor = WColors.error) { WebService.stop(activity) }
+                    ItemCard("停止服务", titleColor = WColors.error) {
+                        WebService.stop(activity)
+                        running = false
+                        address = ""
+                    }
                 }
             }
         }
@@ -523,7 +535,9 @@ private fun PackageScreen(
     LaunchedEffect(attempt) {
         error = ""
         try {
-            release = check().also { file = WatchUpdater.downloaded(activity, it) }
+            val latest = check()
+            file = WatchUpdater.downloaded(activity, latest, packageName)
+            release = latest
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -542,8 +556,9 @@ private fun PackageScreen(
         onPauseOrDispose {}
     }
     // 下载时熄屏会断 Wi-Fi
-    DisposableEffect(Unit) {
-        activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    val downloading = percent >= 0
+    DisposableEffect(downloading) {
+        if (downloading) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 

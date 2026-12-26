@@ -279,19 +279,20 @@ object AppWebDav {
      * 上传备份文件到WebDav
      * 
      * @param fileName 备份文件名
+     * @return 云端已经有这份内容时为 true；没有网络或没有登录、没有上传时为 false
      * @throws Exception 上传失败时抛出异常
      */
     @Throws(Exception::class)
-    suspend fun backUpWebDav(fileName: String) {
-        if (!NetworkUtils.isAvailable()) return
-        val authorization = authorization ?: return
+    suspend fun backUpWebDav(fileName: String): Boolean {
+        if (!NetworkUtils.isAvailable()) return false
+        val authorization = authorization ?: return false
         val manifest = BackupManifest.read(File(Backup.backupPath, BackupManifest.FILE_NAME))
         // 内容签名与云端最新备份一致时跳过上传（典型场景：数据没有变化的重复备份）
         val unchanged = manifest != null &&
             runCatching { latestManifestSignature() }.getOrNull() == manifest.contentSignature()
         if (unchanged) {
             AppLog.put("备份内容未变化，跳过云端上传")
-            return
+            return true
         }
         val zipFile = File(Backup.zipFilePath)
         var uploadFile = zipFile
@@ -314,6 +315,7 @@ object AppWebDav {
             encryptedTemp?.let { FileUtils.delete(it.absolutePath) }
         }
         cleanupOldBackups()
+        return true
     }
 
     /**

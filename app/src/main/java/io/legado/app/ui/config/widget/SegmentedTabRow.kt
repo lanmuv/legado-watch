@@ -32,6 +32,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.legado.app.watch.WatchMode
 import kotlin.math.roundToInt
 
 /**
@@ -66,6 +67,8 @@ fun <T> SegmentedTabRow(
 ) {
     require(tabs.isNotEmpty()) { "tabs must not be empty" }
 
+    // 手表屏幕窄，选项多时要省出边距
+    val compact = WatchMode.enabled && tabs.size > 3
     val containerColor = MaterialTheme.colorScheme.surfaceVariant
     val isLightBg = MaterialTheme.colorScheme.background.luminance() > 0.5f
     val containerAlpha = if (isLightBg) 0.15f else 0.12f
@@ -118,7 +121,7 @@ fun <T> SegmentedTabRow(
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = if (tabs.size > 3) 2.dp else 12.dp),
+                                .padding(horizontal = if (compact) 2.dp else 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
@@ -130,7 +133,7 @@ fun <T> SegmentedTabRow(
                                 text = labelText(tab),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
+                                maxLines = if (WatchMode.enabled) 1 else Int.MAX_VALUE,
                                 color = if (isActive) onActiveColor else onInactiveColor
                             )
                         }

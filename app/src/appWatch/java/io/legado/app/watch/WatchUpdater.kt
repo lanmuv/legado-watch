@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import io.legado.app.BuildConfig
+import io.legado.app.constant.AppLog
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.http.okHttpClient
 import kotlinx.coroutines.Dispatchers.IO
@@ -90,17 +91,40 @@ object WatchUpdater {
     /** 没下完的部分按校验值命名，换了版本不会接错 */
     private fun part(ctx: Context, release: Release) = File(File(ctx.cacheDir, DIR), release.sha256.take(16) + ".part")
 
-    /** 以前下载好、还没安装的包 */
-    fun downloaded(ctx: Context, release: Release): File? = target(ctx, release).takeIf { it.length() == release.size }
+    /** 以前下载好、还没安装的包。要读完整个文件核对，对不上就删掉 */
+    suspend fun downloaded(ctx: Context, release: Release, packageName: String): File? = withContext(IO) {
+        checkRelease(release)
+        val file = target(ctx, release).takeIf { it.isFile } ?: return@withContext null
+        val reason = problem(ctx, file, release, packageName) ?: return@withContext file
+        AppLog.put("以前下载的安装包不能用了：$reason")
+        file.delete()
+        null
+    }
+
+    /** 没有合法校验值的安装包一律不装 */
+    internal fun checkRelease(release: Release) {
+        if (!SHA256_HEX.matches(release.sha256)) throw NoStackTraceException("更新信息缺少校验值，暂不能更新")
+        if (!APK_NAME.matches(release.apk)) throw NoStackTraceException("更新信息里的安装包名无效")
+        if (release.size !in 1..MAX_APK_BYTES) throw NoStackTraceException("安装包大小异常")
+    }
+
+    /** 安装包与清单不一致的原因，没有问题返回 null */
+    private fun problem(ctx: Context, file: File, release: Release, packageName: String): String? {
+        if (!matches(file, release)) return "安装包校验失败，请重试"
+        // 防止清单和安装包不一致，装完又提示更新
+        val info = ctx.packageManager.getPackageArchiveInfo(file.path, 0)
+        val same = info != null && info.packageName == packageName && info.longVersionCode == release.versionCode
+        return if (same) null else "安装包与清单不匹配"
+    }
+
+    internal fun matches(file: File, release: Release) =
+        file.length() == release.size && sha256(file).equals(release.sha256, ignoreCase = true)
 
     fun hasPart(ctx: Context, release: Release) = part(ctx, release).length() > 0
 
     /** 下载并校验。中途断开会自动接着下，仍然失败时保留已下载的部分，下次继续 */
     suspend fun download(ctx: Context, release: Release, packageName: String, onProgress: (Int) -> Unit): File = withContext(IO) {
-        // 没有合法校验值的安装包一律不装
-        if (!SHA256_HEX.matches(release.sha256)) throw NoStackTraceException("更新信息缺少校验值，暂不能更新")
-        if (!APK_NAME.matches(release.apk)) throw NoStackTraceException("更新信息里的安装包名无效")
-        if (release.size !in 1..MAX_APK_BYTES) throw NoStackTraceException("安装包大小异常")
+        checkRelease(release)
         val file = target(ctx, release)
         val part = part(ctx, release)
         val dir = File(ctx.cacheDir, DIR).apply { mkdirs() }
@@ -109,15 +133,9 @@ object WatchUpdater {
         val need = release.size * 4 - part.length()
         if (dir.usableSpace < need) throw NoStackTraceException("手表空间不够，先腾出 ${need / 1024 / 1024} MB")
         fetchAll(downloadUrl(release), part, release.size, onProgress)
-        if (!sha256(part).equals(release.sha256, ignoreCase = true)) {
+        problem(ctx, part, release, packageName)?.let {
             part.delete()
-            throw NoStackTraceException("安装包校验失败，请重试")
-        }
-        // 防止清单和安装包不一致，装完又提示更新
-        val info = ctx.packageManager.getPackageArchiveInfo(part.path, 0)
-        if (info == null || info.packageName != packageName || info.longVersionCode != release.versionCode) {
-            part.delete()
-            throw NoStackTraceException("安装包与清单不匹配")
+            throw NoStackTraceException(it)
         }
         if (!part.renameTo(file)) throw NoStackTraceException("保存安装包失败")
         file

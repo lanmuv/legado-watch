@@ -38,6 +38,9 @@ import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.storage.Backup
 import io.legado.app.help.storage.Restore
+import io.legado.app.exception.NoStackTraceException
+import io.legado.app.help.storage.RestorePolicy
+import io.legado.app.help.storage.BackupResult
 import io.legado.app.model.ReadAloud
 import io.legado.app.ui.about.AboutActivity
 import io.legado.app.ui.autoTask.AutoTaskActivity
@@ -570,7 +573,8 @@ internal fun BackupScreen() {
         ItemCard(title, if (password && value.isNotEmpty()) "已填写" else value.ifEmpty { empty }) {
             overlays.input(
                 TextRequest(title, value, ascii = true, password = password) {
-                    activity.putPrefString(key, it.trim())
+                    // 密码的首尾可以是空格，去掉就登不上了
+                    activity.putPrefString(key, if (password) it.trimNewlines() else it.trim())
                     version++
                 },
             )
@@ -584,8 +588,9 @@ internal fun BackupScreen() {
             ItemCard("立即备份", titleColor = WColors.accent) {
                 run("正在备份") {
                     connect()
-                    Backup.backupLocked(activity, AppConfig.backupPath)
-                    "备份完成"
+                    val result = Backup.backupLocked(activity, AppConfig.backupPath)
+                    backupProblem(result)?.let { throw NoStackTraceException(it) }
+                    "备份完成，云端已经有这份备份"
                 }
             }
         }
@@ -600,7 +605,7 @@ internal fun BackupScreen() {
                             overlays.confirm("恢复这份备份？手表上已有的数据会保留，只做合并。", "恢复") {
                                 run("正在恢复") {
                                     AppWebDav.downloadAndUnzipBackup(name)
-                                    Restore.restoreSelected(activity, Backup.backupPath, RESTORE_FILES, rethrow = true)
+                                    Restore.restoreSelected(activity, Backup.backupPath, RESTORE_FILES, RestorePolicy.Merge, rethrow = true)
                                     "恢复完成"
                                 }
                             }
@@ -632,6 +637,17 @@ internal fun BackupScreen() {
         item {
             ItemCard("更多备份选项", "备份内容、目录、加密", titleColor = WColors.dim) { activity.openConfig(ConfigTag.BACKUP_CONFIG) }
         }
+    }
+}
+
+/** 备份没有全部成功时的说明，全部成功返回 null */
+internal fun backupProblem(result: BackupResult): String? = when {
+    !result.packed && result.savedLocally -> "云端备份打包失败，没有上传。手表上存了一份，云端还是旧的。请检查剩余空间后再点一次「立即备份」"
+    !result.packed -> "打包失败，这次没有备份成功。请检查手表的剩余空间后再点一次「立即备份」"
+    result.uploaded != false -> null
+    else -> {
+        val local = if (result.savedLocally) "手表上存了一份，云端还是旧的" else "手表上也没有存"
+        "没有传到云端：${result.uploadError.orEmpty().lineSequence().first().take(120)}\n$local。可以再点一次「立即备份」"
     }
 }
 

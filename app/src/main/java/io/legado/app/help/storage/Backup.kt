@@ -34,6 +34,7 @@ import io.legado.app.utils.normalizeFileName
 import io.legado.app.utils.openOutputStream
 import io.legado.app.utils.outputStream
 import io.legado.app.utils.writeToOutputStream
+import io.legado.app.watch.WatchMode
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -85,6 +86,29 @@ data class BookCacheIndex(
     val folderName: String,
     val chapters: List<ChapterCacheInfo> = emptyList()  // 章节信息列表
 )
+
+/**
+ * 一次备份各步的结果。
+ *
+ * @param packed 打包成功
+ * @param savedLocally 本机备份目录里有了这份备份
+ * @param uploaded 云端有了这份备份；null 表示这次不用上传
+ * @param uploadError 上传失败的原因
+ */
+class BackupResult(
+    val packed: Boolean,
+    val savedLocally: Boolean = false,
+    val uploaded: Boolean? = null,
+    val uploadError: String? = null,
+) {
+    /** 本地与云端分开打包时，两次的结果合在一起 */
+    operator fun plus(other: BackupResult) = BackupResult(
+        packed = packed && other.packed,
+        savedLocally = savedLocally || other.savedLocally,
+        uploaded = other.uploaded ?: uploaded,
+        uploadError = other.uploadError ?: uploadError,
+    )
+}
 
 /**
  * 备份管理类
@@ -544,8 +568,8 @@ object Backup {
         path: String?,
         localOnly: Boolean = false,
         onProgress: ((String) -> Unit)? = null
-    ) {
-        workMutex.withLock {
+    ): BackupResult {
+        return workMutex.withLock {
             withContext(IO) {
                 runBackup(context, path, localOnly, onProgress)
             }
@@ -568,10 +592,10 @@ object Backup {
         path: String?,
         localOnly: Boolean,
         onProgress: ((String) -> Unit)?
-    ) {
+    ): BackupResult {
         val localScope = BackupSelectorConfig.Scope.Local
         val webDavScope = BackupSelectorConfig.Scope.WebDav
-        if (localOnly || BackupSelectorConfig.isSameSelection()) {
+        return if (localOnly || BackupSelectorConfig.isSameSelection()) {
             backup(
                 context = context,
                 path = path,
@@ -589,8 +613,7 @@ object Backup {
                 scope = localScope,
                 copyToLocal = true,
                 onProgress = onProgress
-            )
-            // 云端：按云端勾选另打一个包上传，不再覆盖本地备份文件
+            ) + // 云端：按云端勾选另打一个包上传，不再覆盖本地备份文件
             backup(
                 context = context,
                 path = null,
@@ -627,7 +650,7 @@ object Backup {
         scope: BackupSelectorConfig.Scope = BackupSelectorConfig.Scope.Local,
         copyToLocal: Boolean = true,
         onProgress: ((String) -> Unit)? = null
-    ) {
+    ): BackupResult {
         LogUtils.d(TAG, "开始备份 path:$path")
         val now = System.currentTimeMillis()
         LocalConfig.lastBackup = now
@@ -865,7 +888,10 @@ object Backup {
         }
 
         onProgress?.invoke(BackupInfoHelper.getDisplayName("zip"))
-        if (ZipUtils.zipFiles(paths, zipFilePath)) {
+        val packed = ZipUtils.zipFiles(paths, zipFilePath)
+        var uploaded: Boolean? = null
+        var uploadError: String? = null
+        if (packed) {
             onProgress?.invoke(BackupInfoHelper.getDisplayName("copyBackup"))
             // 复制到目标目录（云端专用打包不写本地）
             if (copyToLocal) {
@@ -896,10 +922,17 @@ object Backup {
             if (!localOnly) {
                 try {
                     onProgress?.invoke(BackupInfoHelper.getDisplayName("webDavBackup"))
-                    AppWebDav.backUpWebDav(zipFileName)
-                    LocalConfig.lastCloudBackupSuccess = System.currentTimeMillis()
-                    LocalConfig.backupRetryCount = 0
+                    val stored = AppWebDav.backUpWebDav(zipFileName)
+                    uploaded = stored
+                    if (!stored) uploadError = "没有网络，或者没有登录 WebDAV"
+                    // 手表上没传上去就不算备份过，下次自动备份会再试
+                    if (stored || !WatchMode.enabled) {
+                        LocalConfig.lastCloudBackupSuccess = System.currentTimeMillis()
+                        LocalConfig.backupRetryCount = 0
+                    }
                 } catch (e: Exception) {
+                    uploaded = false
+                    uploadError = e.localizedMessage ?: e.javaClass.simpleName
                     LocalConfig.backupRetryCount = LocalConfig.backupRetryCount + 1
                     AppLog.put("上传备份至webdav失败\n$e", e)
                 }
@@ -922,6 +955,7 @@ object Backup {
                 AppLog.put("上传背景图片至webdav失败\n${e.localizedMessage}", e)
             }
         }
+        return BackupResult(packed, packed && copyToLocal, uploaded, uploadError)
     }
 
     /**

@@ -96,7 +96,7 @@ class BackstageWebView(
             overrideRegex = overrideUrlRegex?.ifBlank { null },
         )
         val response = watch.renderWeb(page, timeout ?: 60000L, source)
-        if (tag != null && response.cookies != null) CookieStore.setCookie(tag, response.cookies)
+        tag?.let(response::saveCookies)
         return if (response.redirected) redirectedResponse(response.url, response.body) else StrResponse(response.url, response.body)
     }
 

@@ -17,6 +17,7 @@ import io.legado.app.utils.NetworkUtils
 import io.legado.app.utils.removeCookie
 import io.legado.app.utils.splitNotBlank
 import io.legado.app.watch.WatchMode
+import io.legado.app.watch.WebCookies
 import splitties.init.appCtx
 
 @Keep
@@ -26,6 +27,12 @@ object CookieStore : CookieManagerInterface {
      *保存cookie到数据库，会自动识别url的二级域名
      */
     override fun setCookie(url: String, cookie: String?) {
+        if (cookie.isNullOrBlank()) WebCookies.onCleared(url)
+        saveCookie(url, cookie)
+    }
+
+    /** 只改这里存的，不通知腕上浏览器：它带回来的登录状态用这个存 */
+    fun saveCookie(url: String, cookie: String?) {
         try {
             val domain = NetworkUtils.getSubDomain(url)
             CacheManager.putMemory("${domain}_cookie", cookie ?: "")
@@ -95,6 +102,7 @@ object CookieStore : CookieManagerInterface {
 
     override fun removeCookie(url: String) {
         val domain = NetworkUtils.getSubDomain(url)
+        WebCookies.onCleared(url)
         appDb.cookieDao.delete(domain)
         CacheManager.deleteMemory("${domain}_cookie")
         CacheManager.deleteMemory("${domain}_session_cookie")

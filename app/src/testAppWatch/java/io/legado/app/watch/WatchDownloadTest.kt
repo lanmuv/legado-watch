@@ -4,11 +4,14 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.security.MessageDigest
 import kotlin.concurrent.thread
 import kotlin.random.Random
 
@@ -83,6 +86,18 @@ class WatchDownloadTest {
             assertThrows(Exception::class.java) { run(server, part) }
             assertEquals(5000L, part.length())
         }
+    }
+
+    /** 大小一样、内容不同的旧文件不能当作下载好的安装包 */
+    @Test
+    fun sameSizeIsNotEnough() = withPart { part ->
+        fun release(sha: String) = WatchUpdater.Release("", 1, "1", "a.apk", sha, data.size.toLong(), "")
+        val sha = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
+        part.writeBytes(data)
+        assertTrue(WatchUpdater.matches(part, release(sha)))
+        part.writeBytes(data.copyOf().also { it[0]++ })
+        assertFalse(WatchUpdater.matches(part, release(sha)))
+        assertThrows(Exception::class.java) { WatchUpdater.checkRelease(release("")) }
     }
 
     @Test

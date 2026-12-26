@@ -1,21 +1,28 @@
 package io.legado.app.watch
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Base64
 import android.view.WindowManager
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,22 +30,26 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.lifecycleScope
+import io.legado.app.R
 import io.legado.app.data.entities.BaseSource
 import io.legado.app.data.entities.RssSource
-import io.legado.app.help.http.CookieStore
+import io.legado.app.exception.NoStackTraceException
+import io.legado.app.help.IntentData
 import io.legado.app.help.source.SourceHelp
 import io.legado.app.help.source.SourceVerificationHelp
 import io.legado.app.help.webView.WebJsExtensions
+import io.legado.app.lib.permission.Permissions
 import io.legado.app.model.analyzeRule.AnalyzeUrl
-import io.legado.app.service.WebService
 import io.legado.app.ui.browser.WebViewActivity
 import io.legado.app.ui.rss.read.ReadRssActivity
 import io.legado.app.ui.rss.read.ReadRssViewModel
@@ -55,7 +66,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.InetAddress
+import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
 /**
@@ -73,6 +86,7 @@ class WatchBrowserActivity : AppCompatActivity() {
     /** 书源在等结果；否则只是打开看看 */
     private val awaiting get() = intent.getBooleanExtra("sourceVerificationEnable", false)
     private var handedOver = false
+    private var autoOpened = false
     private val loginKey get() = intent.getStringExtra("loginKey")
 
     /** 订阅文章：参数原样来自 ReadRssActivity */
@@ -84,10 +98,22 @@ class WatchBrowserActivity : AppCompatActivity() {
     /** 网页里要用的 java、source、cache 对象，没有用到时是 null */
     private var bridge: WebBridge? = null
 
+    /** 只给本机的浏览器看的网页，页面关闭时一起停 */
+    private val servers = CopyOnWriteArrayList<WatchPageServer>()
+
+    /** 书源在等的是哪一次验证 */
+    private val request get() = intent.getStringExtra(SourceVerificationHelp.EXTRA_REQUEST)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState != null) {
             // 被系统回收过，等结果的脚本已经不在了
+            finish()
+            return
+        }
+        intent.restoreLargeTexts()
+        if (awaiting && !SourceVerificationHelp.onWatchPageOpened(request)) {
+            toastOnUi("书源已经不再等这个网页，请重新操作")
             finish()
             return
         }
@@ -106,7 +132,14 @@ class WatchBrowserActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         bridge?.stop()
+        servers.forEach { it.stop() }
         super.onDestroy()
+    }
+
+    private fun serve(server: WatchPageServer) = server.also {
+        servers += it
+        // 准备好之前页面就关掉了
+        if (isDestroyed) it.stop()
     }
 
     /** 在 IO 线程调用 */
@@ -114,21 +147,31 @@ class WatchBrowserActivity : AppCompatActivity() {
         ?: WebBridge(source, this, intent.getIntExtra("bookType", 0), onClose = ::finish).open().also { bridge = it }
 
     override fun finish() {
-        // 脚本线程一直在等，不管有没有结果都要答复
-        if (!handedOver) SourceVerificationHelp.checkResult(origin)
+        // 脚本线程一直在等，不管有没有结果都要答复。等的不是这一页时不能替别的网页答复
+        if (!handedOver && SourceVerificationHelp.isWaitingFor(request)) SourceVerificationHelp.checkResult(origin)
         super.finish()
     }
 
     private fun answer(html: String, url: String) {
-        SourceVerificationHelp.setResult(origin, html, url)
+        if (SourceVerificationHelp.isWaitingFor(request)) {
+            SourceVerificationHelp.setResult(origin, html, url)
+        } else if (awaiting) {
+            toastOnUi("等得太久，书源已经不再等这个结果，请重新操作")
+        }
         finish()
     }
 
     /** 用系统的网页组件打开 */
     private fun openInSystem() {
-        handedOver = true
         val page = if (isArticle) ReadRssActivity::class.java else WebViewActivity::class.java
-        startActivity(Intent(this, page).putExtras(intent).putExtra(WatchMode.EXTRA_SYSTEM_WEB, true))
+        try {
+            startActivity(Intent(this, page).putExtras(intent).putExtra(WatchMode.EXTRA_SYSTEM_WEB, true))
+        } catch (e: Exception) {
+            // 网页内容太大时系统会拒绝。留在这一页，还可以用别的办法打开
+            toastOnUi("系统网页组件打不开这个网页：${e.localizedMessage}")
+            return
+        }
+        handedOver = true
         finish()
     }
 
@@ -142,6 +185,9 @@ class WatchBrowserActivity : AppCompatActivity() {
         val isSettings: Boolean = false,
         /** 在手表上打开设置网页时用这一份，里面带着 java 等对象 */
         val localHtml: String? = html,
+        /** 实际打开的网址，与给手机扫的 [link] 不一样时才填；空字符串表示不带网址 */
+        val address: String = link,
+        val scripts: Boolean = true,
     )
 
     private suspend fun resolve(): Target = withContext(IO) {
@@ -200,15 +246,38 @@ class WatchBrowserActivity : AppCompatActivity() {
         model.upTitleData.observe(owner) { if (!it.isNullOrBlank()) heading = it }
         model.contentLiveData.observe(owner) { content ->
             val article = model.rssArticle ?: return@observe
+            val source = model.rssSource
             val link = NetworkUtils.getAbsoluteURL(article.origin, article.link).substringBefore("@js")
             lifecycleScope.launch {
-                result.complete(Target(bridged(model.clHtml(content, model.rssSource?.style), model.rssSource), link, headers = model.headerMap))
+                val page = bridged(model.clHtml(content, source?.style), source)
+                result.complete(
+                    Target(
+                        page,
+                        link,
+                        headers = model.headerMap,
+                        address = if (source?.loadWithBaseUrl == false) "" else link,
+                        scripts = source?.enableJs != false,
+                    ),
+                )
             }
         }
-        model.urlLiveData.observe(owner) { result.complete(Target(null, it.url, headers = it.headerMap)) }
+        model.urlLiveData.observe(owner) {
+            result.complete(Target(null, it.url, headers = it.headerMap, scripts = model.rssSource?.enableJs != false))
+        }
         model.htmlLiveData.observe(owner) { html ->
+            val source = model.rssSource
+            val origin = model.origin.orEmpty()
             lifecycleScope.launch {
-                result.complete(Target(bridged(html, model.rssSource), model.origin.orEmpty(), headers = model.headerMap))
+                val page = bridged(html, source)
+                val scripts = source?.enableJs != false
+                val target = if (source?.loadWithBaseUrl != false && origin.startsWith("http", true)) {
+                    Target(page, origin, headers = model.headerMap, scripts = scripts)
+                } else {
+                    // 启动页要存数据，得有个正常的网址，所以由本机的小服务提供
+                    val address = withContext(IO) { serve(WatchPageServer.openStable(withScreenWidth(page))).url }
+                    Target(null, "", headers = model.headerMap, address = address, scripts = scripts)
+                }
+                result.complete(target)
             }
         }
         model.initData(intent)
@@ -217,29 +286,39 @@ class WatchBrowserActivity : AppCompatActivity() {
 
     private suspend fun bridged(html: String, source: RssSource?): String = withContext(IO) {
         if (source == null) return@withContext html
-        val page = if (source.enableJs) withScriptAfterLoad(html, source.injectJs) else html
+        // 关掉了脚本的订阅源，手机版里它的网页也拿不到这些对象
+        if (!source.enableJs) return@withContext html
+        val page = withScriptAfterLoad(html, source.injectJs)
         if (page.contains(WebJsExtensions.JS_URL)) bridge(source).article(page, source.preloadJs) else page
     }
 
     /** 用网页内核打开，直到用户点完成或退出 */
     private suspend fun browse(target: Target) {
-        val page = WebPage(target.link, target.html?.let(::withScreenWidth), target.headers, title = heading)
+        // 与手机版相同：默认带着新的 Cookie 重新取一次，不用网页里被脚本改过的内容
+        val refetch = target.html == null && intent.getBooleanExtra("refetchAfterSuccess", true)
+        val page = WebPage(
+            target.address,
+            target.html?.let(::withScreenWidth),
+            target.headers,
+            title = heading,
+            scripts = target.scripts,
+            needBody = awaiting && !refetch,
+        )
         val result = WebEngine.browse(this, page)
         if (result == null) {
             // 看完退出就直接回去；书源在等结果时留在这一页，还可以换手机操作
             if (!awaiting && loginKey == null) finish()
             return
         }
-        withContext(IO) {
-            result.cookies?.takeIf { it.isNotEmpty() }?.let { cookies ->
-                CookieStore.setCookie(result.url, cookies)
-                loginKey?.takeUnless(::isTaskSourceKey)?.let { CookieStore.setCookie(it, cookies) }
-            }
+        val saved = withContext(IO) {
+            result.saveCookies(result.url).also { loginKey?.takeUnless(::isTaskSourceKey)?.let(result::saveCookies) }
         }
-        if (loginKey != null) toastOnUi("登录状态已保存")
+        if (loginKey != null) {
+            if (!saved) throw NoStackTraceException("没有读到登录状态。请重新打开网页，确认登录好了再点「完成」")
+            toastOnUi("登录状态已保存")
+        }
         if (!awaiting) return finish()
-        // 与手机版相同：默认带着新的 Cookie 重新取一次，不用网页里被脚本改过的内容
-        if (target.html == null && intent.getBooleanExtra("refetchAfterSuccess", true)) {
+        if (refetch) {
             val fresh = withContext(IO) {
                 analyze(intent.getStringExtra("url").orEmpty()).let { it.getStrResponseAwait(useWebView = false).body.orEmpty() to it.url }
             }
@@ -322,7 +401,7 @@ class WatchBrowserActivity : AppCompatActivity() {
                 current.isSettings -> item { SettingsPage(current, byBrowser, autoOpen = preferBrowser) { tried = true } }
                 loginKey != null -> item { Hint("登录要在手表上进行：打开网页登录好以后，点底部的「完成」") }
                 // 书源脚本做出来的网页，手机上打不开
-                current.html != null && (isDialog || current.link.isEmpty()) -> Unit
+                current.html != null && isDialog || current.link.isEmpty() && (current.html != null || current.address.isNotEmpty()) -> Unit
                 current.link.startsWith("http", true) -> {
                     item { QrCode(current.link) }
                     item { Hint("手机扫码打开这个网页") }
@@ -365,76 +444,127 @@ class WatchBrowserActivity : AppCompatActivity() {
     private fun SettingsPage(target: Target, byBrowser: Boolean, autoOpen: Boolean, onReturn: () -> Unit) {
         val scope = rememberCoroutineScope()
         val link = target.link
-        val path = remember {
-            WatchPages.publish(target.html.orEmpty()) { result ->
-                runOnUiThread {
-                    if (isFinishing) return@runOnUiThread
-                    toastOnUi("已收到手机上的设置")
-                    answer(result, link)
-                }
-            }
+        fun onSaved(result: String, message: String?) = runOnUiThread {
+            if (isFinishing) return@runOnUiThread
+            message?.let { toastOnUi(it) }
+            answer(result, link)
         }
-        // 手机上用不了 java 等对象，所以手表自己打开的是另一份
-        val localPath = remember {
-            WatchPages.publish(target.localHtml.orEmpty()) { result -> runOnUiThread { if (!isFinishing) answer(result, link) } }
-        }
-        val startedHere = remember { !WebService.isRun }
-        DisposableEffect(path) {
-            onDispose {
-                WatchPages.remove(path)
-                WatchPages.remove(localPath)
-                // 稍等一下再停，让手机收到「已保存」
-                if (startedHere) window.decorView.postDelayed({ WebService.stop(applicationContext) }, 1500)
-            }
-        }
-        var address by remember { mutableStateOf("") }
-        var opened by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) {
-            if (!WebService.isRun) WebService.start(this@WatchBrowserActivity)
-            while (true) {
-                address = if (WebService.isRun) WebService.hostAddress else ""
-                delay(500)
-            }
-        }
-        // 内核打开的是手表自己的网页服务，和手机上看到的是同一个网页，保存也走同一条路
+
+        // 在手表上打开的网页只有本机能连，不用联网
         var opening by remember { mutableStateOf(false) }
         fun openLocal() {
             if (opening) return
             opening = true
             scope.launch {
-                val local = Uri.parse(address).port.let { "http://127.0.0.1:$it$localPath" }
-                runCatching { WebEngine.browse(this@WatchBrowserActivity, WebPage(local, title = heading)) }
+                try {
+                    val address = withContext(IO) {
+                        serve(WatchPageServer(withSaveBar(target.localHtml.orEmpty())) { onSaved(it, null) }.open()).url
+                    }
                     // 点「完成」和点网页里的「保存到手表」一样
-                    .onSuccess { page -> if (page != null) answer(withoutAdded(page.body), link) }
-                    .onFailure { if (it is CancellationException) throw it else toastOnUi(it.localizedMessage ?: "网页打不开") }
-                opening = false
+                    val page = WebEngine.browse(this@WatchBrowserActivity, WebPage(address, title = heading))
+                    if (page != null) answer(withoutAdded(page.body), link)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    toastOnUi(e.localizedMessage ?: "网页打不开")
+                } finally {
+                    opening = false
+                }
                 onReturn()
             }
         }
         // 只自动打开一次：看完退回来时留在这一页，还可以改用手机
-        val online = address.startsWith("http")
-        LaunchedEffect(online) {
-            if (online && byBrowser && autoOpen && !opened) {
-                opened = true
-                openLocal()
+        LaunchedEffect(Unit) {
+            if (!byBrowser || !autoOpen || autoOpened) return@LaunchedEffect
+            autoOpened = true
+            openLocal()
+        }
+
+        // 手机要从局域网连过来，用户要求时才开，离开这一页或者太久没人用就关
+        var sharing by remember { mutableStateOf(false) }
+        var address by remember { mutableStateOf("") }
+        // 手机上用不了 java 等对象，给它的是另一份
+        if (sharing) LaunchedEffect(Unit) {
+            var server: WatchPageServer? = null
+            var host = ""
+            try {
+                while (true) {
+                    val current = withContext(IO) { NetworkUtils.getLocalIPAddress().firstOrNull()?.hostAddress.orEmpty() }
+                    if (current != host) {
+                        server?.stop()
+                        server = null
+                        host = current
+                        if (current.isNotEmpty()) withContext(IO) {
+                            runCatching {
+                                server = WatchPageServer(withSaveBar(target.html.orEmpty()), current) { onSaved(it, "已收到手机上的设置") }.open()
+                            }
+                        }
+                        // 没开成就当作没连上，下一轮再试
+                        if (server == null) host = ""
+                        address = server?.url.orEmpty()
+                    }
+                    if (System.nanoTime() - (server?.lastUsed ?: System.nanoTime()) > SHARE_LIMIT) {
+                        toastOnUi("太久没有操作，已经关掉手机的连接")
+                        break
+                    }
+                    delay(if (server == null) 1_000 else 5_000)
+                }
+            } finally {
+                address = ""
+                sharing = false
+                // 稍等一下再关，让手机收到「已保存」
+                server?.let { Handler(Looper.getMainLooper()).postDelayed(it::stop, 1500) }
             }
         }
-        androidx.compose.foundation.layout.Column(
-            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
-            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
-        ) {
+        val askNetwork = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) sharing = true else toastOnUi(R.string.local_network_permission_denied)
+        }
+        fun share() {
+            val allowed = Build.VERSION.SDK_INT < 37 ||
+                ContextCompat.checkSelfPermission(this, Permissions.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+            if (allowed) sharing = true else askNetwork.launch(Permissions.ACCESS_LOCAL_NETWORK)
+        }
+
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (byBrowser) ItemCard(if (opening) "正在打开…" else "在手表上打开", titleColor = WColors.accent) { openLocal() }
             when {
-                address.isEmpty() -> Hint("正在启动…")
-                !address.startsWith("http") -> Hint("手表没有连上 Wi-Fi，手机打不开设置页。连上后会自动继续。", WColors.error)
+                !sharing -> ItemCard("用手机操作", "手机和手表连同一个 Wi-Fi，扫码打开") { share() }
+                address.isEmpty() -> Hint("手表没有连上 Wi-Fi，手机打不开设置页。连上后会自动继续。", WColors.error)
                 else -> {
-                    QrCode(address.trimEnd('/') + path)
+                    QrCode(address)
                     Hint("手机连同一个 Wi-Fi 后扫码，改好再点网页底部的「保存到手表」")
-                    if (byBrowser) ItemCard(if (opening) "正在打开…" else "在手表上打开", titleColor = WColors.accent) { openLocal() }
                 }
             }
         }
     }
 }
+
+/** 手机这么久没有动静就关掉给它开的服务 */
+private const val SHARE_LIMIT = 10 * 60 * 1_000_000_000L
+
+/** 参数里的长文字超过系统限制时会打不开页面，先放在内存里，参数只带一个编号 */
+internal fun Intent.stashLargeTexts(): Intent = apply {
+    val texts = extras ?: return@apply
+    for (key in texts.keySet().toList()) {
+        @Suppress("DEPRECATION")
+        val text = texts.get(key) as? String ?: continue
+        if (text.length > MAX_EXTRA) putExtra(key, STASHED + IntentData.put(UUID.randomUUID().toString(), text))
+    }
+}
+
+/** 取回 [stashLargeTexts] 放起来的文字。已经被取走（页面重建）时去掉这个参数 */
+internal fun Intent.restoreLargeTexts() {
+    val texts = extras ?: return
+    for (key in texts.keySet().toList()) {
+        @Suppress("DEPRECATION")
+        val id = (texts.get(key) as? String)?.takeIf { it.startsWith(STASHED) } ?: continue
+        val text = IntentData.get<String>(id.removePrefix(STASHED))
+        if (text == null) removeExtra(key) else putExtra(key, text)
+    }
+}
+
+private const val MAX_EXTRA = 64 * 1024
+private const val STASHED = "watch-stashed:"
 
 @Composable
 internal fun QrCode(text: String) {

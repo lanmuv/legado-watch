@@ -1,6 +1,6 @@
 # 测试网站，在构建服务器上运行，模拟器里的地址是 http://10.0.2.2:8099 。用法：server.py <本目录>
 # /search /book /text 用脚本延迟生成内容；/redirect 跳转；/sniff 加载音频；/gbk 用来换成书源给的内容；
-# /verify 点按钮后种 Cookie；/search2 /book2 /text2 /api/comments 给「段评测试」；/feed /art 给「订阅测试」；
+# /verify 点按钮后种 Cookie；/feed 搜 fail 时返回 500；/search2 /book2 /text2 /api/comments 给「段评测试」；/feed /art 给「订阅测试」；
 # /<名字>.json 是要导入的测试源
 import http.server, json, sys, urllib.parse
 from datetime import datetime
@@ -13,6 +13,10 @@ class H(http.server.BaseHTTPRequestHandler):
         for k,v in h.items(): self.send_header(k.replace('_','-'),v)
         self.end_headers(); self.wfile.write(b)
     def do_POST(self): n=int(self.headers.get('Content-Length',0)); d=self.rfile.read(n); self.log_message(); self.out(HTML%('post','<div class=item><a href=/book>POST中文 '+urllib.parse.unquote(d.decode())+'</a></div><script>document.body.dataset.js="ran"</script>'),'text/html; charset=utf-8')
+    # /dav/ 是能登录、能列目录，但是空间满了写不进去的 WebDAV
+    def do_PROPFIND(self): self.rfile.read(int(self.headers.get('Content-Length',0))); self.log_message(); self.out('<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"></d:multistatus>','application/xml',207)
+    def do_MKCOL(self): self.log_message(); self.out('',code=201)
+    def do_PUT(self): self.rfile.read(int(self.headers.get('Content-Length',0))); self.log_message(); self.out('full',code=507)
     def do_GET(self):
         self.log_message(); p=urllib.parse.urlparse(self.path); q=urllib.parse.parse_qs(p.query)
         ck=self.headers.get('Cookie') or ''
@@ -23,6 +27,7 @@ class H(http.server.BaseHTTPRequestHandler):
             ch=lambda k,d: struct.pack('>I',len(d))+k+d+struct.pack('>I',zlib.crc32(k+d))
             return self.out(b'\x89PNG\r\n\x1a\n'+ch(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))+ch(b'IDAT',zlib.compress((b'\0'+c*w)*h))+ch(b'IEND',b''),'image/png')
         if p.path=='/feed':
+            if q.get('q')==['fail']: return self.out('坏了',code=500)
             pg=int(q.get('page',['1'])[0]); k=q.get('s',['?'])[0]+q.get('q',[''])[0]
             return self.out(HTML%('列表','' if pg>3 else ''.join('<div class=a><a href=/art?k=%s&n=%d>%s 第%d条新闻标题比较长看看怎么换行</a><i>12-%02d</i>%s</div>'%(urllib.parse.quote(k),(pg-1)*8+i,k,(pg-1)*8+i,i,'<img src=/pic>' if i%2 else '') for i in range(1,9))))
         if p.path=='/art': return self.out(HTML%('文章','<div class=body><h1>文章 '+q.get('n',[''])[0]+'</h1><img src=/pic><p>'+'文章内容。'*60+'</p></div><p>不该出现的广告</p>'))

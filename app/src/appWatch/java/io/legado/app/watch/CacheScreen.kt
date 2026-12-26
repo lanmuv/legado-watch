@@ -1,5 +1,7 @@
 package io.legado.app.watch
 
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import java.io.File
 import android.app.Activity
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
@@ -38,20 +40,39 @@ private data class CachedBook(
     val total get() = book.totalChapterNum
 }
 
+/** 每本书都要翻一遍缓存目录，只在进入、刷新时做 */
 private fun loadCachedBooks(): List<CachedBook> = appDb.bookDao.all
     .filter { !it.isLocal && !it.isNotShelf }
-    .map { book ->
-        val files = BookHelp.getCacheDir(book).takeIf { it.isDirectory }
-        val chapters = files?.listFiles { file -> file.isFile && file.name.endsWith(".nb") }?.size ?: 0
-        val task = CacheBook.cacheBookMap[book.bookUrl]
-        CachedBook(
-            book,
-            chapters.coerceAtMost(book.totalChapterNum),
-            files?.walkTopDown()?.sumOf { if (it.isFile) it.length() else 0L } ?: 0L,
-            if (task == null) 0 else task.waitCount + task.onDownloadCount,
-        )
+    .map(::cachedBook)
+    .sortedWith(CACHE_ORDER)
+
+/** 只重新统计有任务的书和刚结束的书 */
+private fun updateCachedBooks(books: List<CachedBook>): List<CachedBook> = books
+    .map { if (it.pending == 0 && pendingChapters(it.book) == 0) it else cachedBook(appDb.bookDao.getBook(it.book.bookUrl) ?: it.book) }
+    .sortedWith(CACHE_ORDER)
+
+private val CACHE_ORDER = compareByDescending<CachedBook> { it.pending > 0 }.thenByDescending { it.book.durChapterTime }
+
+private fun pendingChapters(book: Book): Int = CacheBook.cacheBookMap[book.bookUrl]?.let { it.waitCount + it.onDownloadCount } ?: 0
+
+private fun cachedBook(book: Book): CachedBook {
+    // 先看任务再看文件：中间下完的章节下一轮还会再统计一次
+    val pending = pendingChapters(book)
+    val (chapters, bytes) = measureCache(BookHelp.getCacheDir(book))
+    return CachedBook(book, chapters.coerceAtMost(book.totalChapterNum), bytes, pending)
+}
+
+/** 章节数（只算最外层的正文文件）和总大小（包括图片等子目录），一次遍历得到 */
+internal fun measureCache(dir: File): Pair<Int, Long> {
+    var chapters = 0
+    var bytes = 0L
+    dir.walkTopDown().forEach { file ->
+        if (!file.isFile) return@forEach
+        bytes += file.length()
+        if (file.name.endsWith(".nb") && file.parentFile == dir) chapters++
     }
-    .sortedWith(compareByDescending<CachedBook> { it.pending > 0 }.thenByDescending { it.book.durChapterTime })
+    return chapters to bytes
+}
 
 private fun sizeText(bytes: Long) = when {
     bytes >= 1024 * 1024 -> "%.1f MB".format(bytes / 1024f / 1024f)
@@ -61,16 +82,31 @@ private fun sizeText(bytes: Long) = when {
 
 /** 选缓存多少章；[from] 是开始的章节序号 */
 internal fun Overlays.pickCacheRange(activity: Activity, book: Book, from: Int = book.durChapterIndex) {
-    val last = book.totalChapterNum - 1
     pick(
         "缓存",
         listOf(20 to "后面 20 章", 100 to "后面 100 章", Int.MAX_VALUE to "后面全部"),
         null,
     ) { count ->
-        val end = if (count == Int.MAX_VALUE) last else minOf(from + count, last)
+        val end = cacheEnd(from, count, book.totalChapterNum)
         CacheBook.start(activity, book, from, end)
-        activity.toastOnUi("开始缓存 ${end - from + 1} 章")
+        activity.toastOnUi(
+            when {
+                book.totalChapterNum > 0 -> "开始缓存 ${end - from + 1} 章"
+                count == Int.MAX_VALUE -> "读到目录后开始缓存后面全部章节"
+                else -> "读到目录后开始缓存，最多 $count 章"
+            },
+        )
     }
+}
+
+/**
+ * 从 [from] 起（含这一章）缓存 [count] 章时最后一章的序号。[total] 是总章数，还没读到目录时是 0，
+ * 这时上限照给，由缓存服务读到目录后截断。负数表示一直到最后一章，只有选「全部」时才能给。
+ */
+internal fun cacheEnd(from: Int, count: Int, total: Int): Int = when {
+    count == Int.MAX_VALUE -> if (total > 0) total - 1 else -1
+    total > 0 -> minOf(from + count - 1, total - 1)
+    else -> from + count - 1
 }
 
 @Composable
@@ -83,16 +119,24 @@ internal fun CacheScreen() {
     val active = LocalPageActive.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 
-    // 有任务时每两秒刷新一次；没有任务就停下，不空耗电。任务是后台服务创建的，所以多等几轮
+    // 离开过这个应用，回来时重新统计
+    LifecycleResumeEffect(Unit) { onPauseOrDispose { refresh++ } }
+    var scanned by remember { mutableIntStateOf(-1) }
+    // 有任务时每两秒更新有任务的书；没有任务就停下，不空耗电。任务是后台服务创建的，所以多等几轮
     LaunchedEffect(refresh, active) {
         if (!active) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (scanned != refresh) {
+                list = withContext(IO) { loadCachedBooks() }
+                scanned = refresh
+            }
             var idle = 0
             while (idle < 4) {
-                val latest = withContext(IO) { loadCachedBooks() }
-                list = latest
-                idle = if (latest.any { it.pending > 0 }) 0 else idle + 1
                 delay(2000)
+                val old = list.orEmpty()
+                val latest = withContext(IO) { updateCachedBooks(old) }
+                if (latest != old) list = latest
+                idle = if (latest.any { it.pending > 0 }) 0 else idle + 1
             }
         }
     }

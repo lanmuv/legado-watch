@@ -75,8 +75,10 @@ internal data class AloudState(
 internal fun rememberAloudState(): State<AloudState> {
     val state = remember { mutableStateOf(AloudState.now()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+    // 被别的页面盖住时不用刷新
+    val active = LocalPageActive.current
+    LaunchedEffect(lifecycle, active) {
+        if (active) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 state.value = AloudState.now()
                 delay(1000)

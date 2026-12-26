@@ -14,6 +14,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
+import android.os.RemoteException
 import android.os.SharedMemory
 import android.system.OsConstants
 import io.legado.app.exception.NoStackTraceException
@@ -36,6 +37,9 @@ internal object WebEngine {
     /** 能配合使用的最低版本 */
     private const val MIN_VERSION = 1L
 
+    /** 从 1.2 起能关掉网页脚本、清掉登录，读不到登录状态时也会说明 */
+    private const val NEW_PROTOCOL = 3L
+
     /** 没装或者不是同一个开发者的包时返回 null */
     fun installedVersion(): Long? {
         val pm = appCtx.packageManager
@@ -47,6 +51,9 @@ internal object WebEngine {
 
     private val main = Handler(Looper.getMainLooper())
     private val waiting = HashMap<Int, CompletableDeferred<Bundle>>()
+
+    /** 浏览器照做了清除登录的要求以后调用 */
+    private val clearing = HashMap<Int, () -> Unit>()
     private var link: Link? = null
     private var nextId = 0
 
@@ -60,6 +67,10 @@ internal object WebEngine {
         Handler(Looper.getMainLooper()) { message ->
             val data = message.data
             val key = data.getInt(ID)
+            if (message.what == COOKIES_CLEARED) {
+                clearing.remove(key)?.invoke()
+                return@Handler true
+            }
             waiting.remove(if (message.what == READY) -key else key)?.complete(data)
             true
         },
@@ -106,11 +117,14 @@ internal object WebEngine {
             val bound = runCatching { appCtx.bindService(intent, it, Context.BIND_AUTO_CREATE) }.getOrDefault(false)
             if (!bound) it.drop("网页内核启动不了，请重新安装")
         }
-        return withTimeoutOrNull(20_000) { current.remote.await() } ?: throw NoStackTraceException("网页内核启动超时")
+        withTimeoutOrNull(20_000) { current.remote.await() }?.let { return it }
+        // 不扔掉的话，后面每个网页都会接着等这个没有反应的连接
+        current.drop("网页内核启动超时，请再试一次")
+        throw NoStackTraceException("网页内核启动超时，请再试一次")
     }
 
-    /** 后台打开网页，返回脚本的结果 */
-    suspend fun render(page: WebPage, timeout: Long): WebResult = submit(RENDER, page) { id, _, _ ->
+    /** 后台打开网页，返回脚本的结果。[page] 在轮到它时才在 IO 线程调用 */
+    suspend fun render(timeout: Long, page: () -> WebPage): WebResult = submit(RENDER, page) { id, _, _ ->
         // 内核刚启动时手表上要好几秒，不算在书源给的时间里
         val answer = withTimeoutOrNull(timeout + if (warm) 0 else 20_000) { waiting.getValue(id).await() }
         warm = true
@@ -118,7 +132,7 @@ internal object WebEngine {
     } ?: throw NoStackTraceException("网页没有打开")
 
     /** 在手表上显示网页。用户点「完成」返回结果，直接退出返回 null */
-    suspend fun browse(context: Context, page: WebPage): WebResult? = submit(OPEN, page) { id, ready, letOthers ->
+    suspend fun browse(context: Context, page: WebPage): WebResult? = submit(OPEN, { page }) { id, ready, letOthers ->
         val answer = withTimeoutOrNull(20_000) { ready.await() } ?: throw NoStackTraceException("网页内核启动超时")
         val result = waiting.getValue(id)
         open(context, answer)
@@ -146,34 +160,61 @@ internal object WebEngine {
 
     private suspend fun submit(
         what: Int,
-        page: WebPage,
+        page: () -> WebPage,
         wait: suspend (id: Int, ready: CompletableDeferred<Bundle>, letOthers: () -> Unit) -> Bundle,
     ): WebResult? {
         if (!isReady()) throw NoStackTraceException("这个网页要用到网页内核，请到「设置 → 腕上浏览器」里下载安装")
-        val request = withContext(Dispatchers.IO) { bundle(page) }
+        val version = installedVersion() ?: 0
+        // 网页可能有几兆，轮到了再准备，排队时不占内存
         turn.lock()
         var held = true
         fun letOthers() {
             if (held) turn.unlock()
             held = false
         }
+        // 从这里起书源再清登录，这次带回来的就不算数了
+        val mark = WebCookies.mark()
+        var hadCookies = false
         val answer = try {
+            val cleared = WebCookies.pending()
+            val request = withContext(Dispatchers.IO) {
+                val ready = page()
+                if (!ready.scripts && version < NEW_PROTOCOL) {
+                    throw NoStackTraceException("这个订阅源关掉了网页脚本，要先把腕上浏览器更新到 1.2 才能打开")
+                }
+                bundle(ready, cleared)
+            }
+            hadCookies = !request.getString(COOKIES).isNullOrEmpty()
             withContext(Dispatchers.Main) {
-                val remote = connect()
                 val id = ++nextId
                 val ready = CompletableDeferred<Bundle>()
+                var remote: Messenger? = null
                 waiting[-id] = ready
                 waiting[id] = CompletableDeferred()
+                if (cleared.isNotEmpty()) clearing[id] = { WebCookies.onDone(cleared, mark) }
                 try {
+                    remote = connect()
                     request.putInt(ID, id)
-                    remote.send(Message.obtain(null, what).apply { data = request; replyTo = receiver })
-                    wait(id, ready, ::letOthers)
+                    try {
+                        remote.send(Message.obtain(null, what).apply { data = request; replyTo = receiver })
+                    } catch (_: RemoteException) {
+                        link?.drop("网页内核退出了")
+                        throw NoStackTraceException("网页内核退出了，请再试一次")
+                    }
+                    request.closeTexts()
+                    wait(id, ready, ::letOthers).also {
+                        // 旧版浏览器不会清，也不会答复，不再重复提
+                        if (version < NEW_PROTOCOL) clearing.remove(id)?.invoke()
+                    }
                 } finally {
                     waiting.remove(-id)
+                    clearing.remove(id)
+                    request.closeTexts()
                     if (waiting.remove(id) != null) {
                         val cancel = Message.obtain(null, CANCEL).apply { data = Bundle().apply { putInt(ID, id) } }
-                        runCatching { remote.send(cancel) }
+                        runCatching { remote?.send(cancel) }
                     }
+                    // 等启动时被取消也要走到这里，否则连接会一直留着
                     main.removeCallbacks(release)
                     main.postDelayed(release, IDLE)
                 }
@@ -181,10 +222,10 @@ internal object WebEngine {
         } finally {
             letOthers()
         }
-        return withContext(Dispatchers.IO) { parse(answer) }
+        return withContext(Dispatchers.IO) { parse(answer, version, hadCookies, mark) }
     }
 
-    private fun parse(data: Bundle): WebResult? {
+    private fun parse(data: Bundle, version: Long, hadCookies: Boolean, mark: Int): WebResult? {
         when (val error = data.getString(ERROR)) {
             null -> Unit
             CANCELLED -> return null
@@ -193,12 +234,15 @@ internal object WebEngine {
         return WebResult(
             url = data.getString(URL).orEmpty(),
             body = data.takeText(BODY).orEmpty(),
-            cookies = data.getString(COOKIES),
+            // 旧版没读到时也给空字符串，分不出来，当作没读到
+            cookies = data.getString(COOKIES)?.takeUnless { it.isEmpty() && version < NEW_PROTOCOL },
             redirected = data.getBoolean(REDIRECTED),
+            hadCookies = hadCookies,
+            mark = mark,
         )
     }
 
-    private fun bundle(page: WebPage) = Bundle().apply {
+    private fun bundle(page: WebPage, cleared: List<String>) = Bundle().apply {
         putString(URL, page.url)
         putText(HTML, page.html)
         putBundle(HEADERS, Bundle().apply { page.plainHeaders.forEach { (key, value) -> putString(key, value) } })
@@ -210,28 +254,39 @@ internal object WebEngine {
         putString(SOURCE_REGEX, page.sourceRegex)
         putString(OVERRIDE_REGEX, page.overrideRegex)
         putString(TITLE, page.title)
+        putStringArrayList(CLEAR_COOKIES, ArrayList(cleared))
+        putBoolean(SCRIPTS, page.scripts)
+        putBoolean(NEED_BODY, page.needBody)
     }
 
     /** 网页源码可能有几兆，超过进程间一次能传的大小，所以放进共享内存 */
     private fun Bundle.putText(key: String, text: String?) {
         val bytes = text?.toByteArray() ?: return
         val memory = SharedMemory.create(null, bytes.size + 1)
-        val buffer = memory.mapReadWrite()
-        buffer.put(bytes)
-        SharedMemory.unmap(buffer)
-        memory.setProtect(OsConstants.PROT_READ)
         putParcelable(key, memory)
+        val buffer = memory.mapReadWrite()
+        try {
+            buffer.put(bytes)
+        } finally {
+            SharedMemory.unmap(buffer)
+        }
+        memory.setProtect(OsConstants.PROT_READ)
     }
+
+    /** 对方收到的是另一份句柄，自己这份不关的话要等垃圾回收 */
+    @Suppress("DEPRECATION")
+    private fun Bundle.closeTexts() = keySet().toList().forEach { (get(it) as? SharedMemory)?.close() }
 
     @Suppress("DEPRECATION")
     private fun Bundle.takeText(key: String): String? {
         classLoader = SharedMemory::class.java.classLoader
         return getParcelable<SharedMemory>(key)?.use {
             val buffer = it.mapReadOnly()
-            val bytes = ByteArray(it.size - 1)
-            buffer.get(bytes)
-            SharedMemory.unmap(buffer)
-            String(bytes)
+            try {
+                String(ByteArray(it.size - 1).also(buffer::get))
+            } finally {
+                SharedMemory.unmap(buffer)
+            }
         }
     }
 
@@ -245,6 +300,7 @@ internal object WebEngine {
     private const val OPEN = 2
     private const val CANCEL = 3
     private const val READY = 11
+    private const val COOKIES_CLEARED = 12
     private const val ID = "id"
     private const val PAGE = "page"
     private const val URL = "url"
@@ -253,7 +309,10 @@ internal object WebEngine {
     private const val USER_AGENT = "ua"
     private const val COOKIES = "cookies"
     private const val COOKIE_DOMAIN = "cookieDomain"
+    private const val CLEAR_COOKIES = "clearCookies"
     private const val JS = "js"
+    private const val SCRIPTS = "scripts"
+    private const val NEED_BODY = "needBody"
     private const val DELAY = "delay"
     private const val SOURCE_REGEX = "sourceRegex"
     private const val OVERRIDE_REGEX = "overrideRegex"

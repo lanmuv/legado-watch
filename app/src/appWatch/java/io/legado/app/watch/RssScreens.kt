@@ -133,29 +133,39 @@ private fun RssArticlesScreen(source: RssSource, title: String, sort: String, ur
     var loading by remember { mutableStateOf(true) }
     var more by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    // 搜索结果和上一次的存在同一个分类里，新结果到之前不显示旧的
+    // 搜索结果和上一次的存在同一个分类里，清掉以前不显示
     var fresh by remember { mutableStateOf(word == null) }
+    val scope = rememberCoroutineScope()
 
     fun refresh() {
         loading = true
         error = ""
-        vm.loadArticles(source)
+        if (word == null) return vm.loadArticles(source)
+        // 搜索失败、没有结果时数据库里还是上一个词的文章，所以先清空
+        scope.launch {
+            withContext(IO) { appDb.rssArticleDao.clearOld(source.sourceUrl, sort, Long.MAX_VALUE) }
+            fresh = true
+            vm.loadArticles(source)
+        }
     }
 
     DisposableEffect(vm) {
         val onFinish = Observer<Boolean> {
             more = it
             loading = false
-            fresh = true
         }
+        // 「加载更多」成功时只报页码，不报结束
+        val onPage = Observer<Int> { if (vm.page > 1) loading = false }
         val onError = Observer<String> { error = it.lineSequence().first().take(200) }
         vm.loadFinallyLiveData.observeForever(onFinish)
         vm.loadErrorLiveData.observeForever(onError)
+        vm.pageLiveData.observeForever(onPage)
         vm.init(sort, url, word)
         refresh()
         onDispose {
             vm.loadFinallyLiveData.removeObserver(onFinish)
             vm.loadErrorLiveData.removeObserver(onError)
+            vm.pageLiveData.removeObserver(onPage)
         }
     }
 

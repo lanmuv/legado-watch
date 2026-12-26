@@ -2,8 +2,6 @@ package io.legado.app.watch
 
 import android.annotation.SuppressLint
 import android.app.Dialog
-import fi.iki.elonen.NanoHTTPD.IHTTPSession
-import fi.iki.elonen.NanoHTTPD.Response
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -40,10 +38,12 @@ import io.legado.app.constant.EventBus
 import io.legado.app.constant.PageAnim
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.BaseSource
+import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.isLocalTxt
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
+import io.legado.app.help.source.SourceVerificationHelp
 import io.legado.app.model.ReadBook
 import io.legado.app.service.BaseReadAloudService
 import io.legado.app.ui.book.audio.AudioPlayActivity
@@ -53,9 +53,7 @@ import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.putPrefBoolean
 import io.legado.app.utils.toastOnUi
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Dispatchers.IO
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -101,12 +99,13 @@ object WatchReaderUi : WatchUi {
     override fun openWebPage(context: Context, url: String, config: Intent.() -> Unit): Boolean {
         // 有网页组件时普通网址照常打开；书源的设置页在圆屏上难点，先让用户选
         if (WatchMode.hasWebView(context) && !url.startsWith("data:", true) && !prefersBrowser(context)) return false
-        // 网页内容直接放在参数里，太大时系统会拒绝
-        runCatching {
-            context.startActivity(
-                Intent(context, WatchBrowserActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply(config),
-            )
-        }.onFailure { context.toastOnUi("网页内容太大，打不开") }
+        val intent = Intent(context, WatchBrowserActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply(config)
+        runCatching { context.startActivity(intent.stashLargeTexts()) }.onFailure {
+            val reason = "网页打不开：${it.localizedMessage}"
+            // 书源的脚本在等结果，要让它马上知道
+            if (intent.getStringExtra(SourceVerificationHelp.EXTRA_REQUEST) != null) throw NoStackTraceException(reason)
+            context.toastOnUi(reason)
+        }
         return true
     }
 
@@ -133,16 +132,17 @@ object WatchReaderUi : WatchUi {
     override fun prefersBrowser(context: Context) = WatchPrefs.webInBrowser(context) && WebEngine.isReady()
 
     override suspend fun renderWeb(page: WebPage, timeout: Long, source: BaseSource?): WebResult {
-        if (source == null || page.html == null) return WebEngine.render(page, timeout)
-        val bridge = withContext(Dispatchers.IO) { WebBridge(source, null).open() }
+        if (source == null || page.html == null) return WebEngine.render(timeout) { page }
+        // 轮到这个网页时才开，排队时不占着
+        var bridge: WebBridge? = null
         try {
-            return WebEngine.render(page.copy(html = bridge.rule(page.html)), timeout)
+            return WebEngine.render(timeout) {
+                page.copy(html = WebBridge(source, null).open().also { bridge = it }.rule(page.html))
+            }
         } finally {
-            bridge.stop()
+            bridge?.stop()
         }
     }
-
-    override fun serveWeb(session: IHTTPSession): Response? = WatchPages.serve(session)
 
     override fun showNotice(title: String, text: String): Boolean {
         val clean = cleanNotice(text)

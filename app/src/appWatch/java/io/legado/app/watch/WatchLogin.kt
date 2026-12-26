@@ -132,7 +132,8 @@ internal object WatchLogin {
                         activity,
                         TextRequest(title, edit.text.toString(), ascii = password || asciiFields.containsMatchIn(title), password = password) {
                             // 输入法可能在末尾带进空格或换行，账号密码多一个字符就登不上
-                            edit.setText(it.trim())
+                            // 密码本身可以带空格，只去掉换行
+                            edit.setText(if (password) it.trimNewlines() else it.trim())
                         },
                     )
                     return true

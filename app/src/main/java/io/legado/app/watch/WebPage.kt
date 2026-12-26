@@ -15,6 +15,10 @@ data class WebPage(
     val sourceRegex: String? = null,
     val overrideRegex: String? = null,
     val title: String = "",
+    /** 网页自己的脚本能不能运行 */
+    val scripts: Boolean = true,
+    /** 要不要网页源码。取源码要在应用之间传几兆数据，不用就别取 */
+    val needBody: Boolean = true,
 ) {
     val userAgent: String
         get() = headers.entries.firstOrNull { it.key.equals(AppConst.UA_NAME, true) }?.value ?: AppConfig.userAgent
@@ -36,4 +40,30 @@ data class WebPage(
         get() = NetworkUtils.getSubDomainOrNull(url)?.takeIf { it.contains('.') && !NetworkUtils.isIPAddress(it) }
 }
 
-class WebResult(val url: String, val body: String, val cookies: String?, val redirected: Boolean)
+/**
+ * [cookies] 空字符串表示网站确实没有 Cookie，null 表示没有读到。
+ * [hadCookies] 打开网页时带过登录状态；[mark] 见 [WebCookies.mark]
+ */
+class WebResult(
+    val url: String,
+    val body: String,
+    val cookies: String?,
+    val redirected: Boolean,
+    private val hadCookies: Boolean = false,
+    private val mark: Int = 0,
+) {
+    /** 把网页里的登录状态存到 [key] 名下，存了返回 true */
+    fun saveCookies(key: String): Boolean {
+        val found = cookies ?: return false
+        val domain = NetworkUtils.getSubDomain(url)
+        val owner = NetworkUtils.getSubDomain(key)
+        // 网页开着的时候书源清掉了登录，这份就过期了
+        if (WebCookies.clearedSince(domain, mark) || WebCookies.clearedSince(owner, mark)) return false
+        if (found.isEmpty()) {
+            if (hadCookies && owner == domain) CookieStore.saveCookie(key, "")
+            return false
+        }
+        CookieStore.saveCookie(key, found)
+        return true
+    }
+}

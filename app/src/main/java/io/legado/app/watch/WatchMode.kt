@@ -11,8 +11,6 @@ import android.view.Menu
 import android.view.MenuItem
 import android.webkit.WebView
 import androidx.appcompat.view.menu.MenuItemImpl
-import fi.iki.elonen.NanoHTTPD.IHTTPSession
-import fi.iki.elonen.NanoHTTPD.Response
 import io.legado.app.BuildConfig
 import io.legado.app.data.entities.BaseSource
 import io.legado.app.ui.book.audio.AudioPlayActivity
@@ -69,9 +67,6 @@ interface WatchUi {
      * [source] 不为空时，网页里能用它的 java、source、cache 对象
      */
     suspend fun renderWeb(page: WebPage, timeout: Long, source: BaseSource? = null): WebResult
-
-    /** 网页服务收到的请求；不是手表页面的返回 null */
-    fun serveWeb(session: IHTTPSession): Response?
 
     /** 书源脚本的提示。返回 true 表示内容太长、已改用页面显示 */
     fun showNotice(title: String, text: String): Boolean

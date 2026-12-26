@@ -1,67 +1,60 @@
 package io.legado.app.watch
 
 import fi.iki.elonen.NanoHTTPD
-import fi.iki.elonen.NanoHTTPD.IHTTPSession
-import fi.iki.elonen.NanoHTTPD.Method
-import fi.iki.elonen.NanoHTTPD.Response
+import java.net.BindException
 import java.security.SecureRandom
-import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 把书源的设置网页交给手机显示。
+ * 只提供一个网页的小服务。
  *
  * 不少书源把「切换线路」「书源设置」做成一段 HTML，用 startBrowserAwait 打开，再从网页源代码里读出选择。
- * 手表系统可能没有网页组件，就算有，圆屏上也很难点。这里借网页传书的服务把同一段 HTML 发给手机，
- * 手机点「保存到手表」后把改过的源代码传回来，书源脚本得到的内容和在本机浏览器里点 ✓ 一样。
+ * 这里把同一段 HTML 交给腕上浏览器（[LOCAL]，只有本机能连）或者手机（局域网地址，用户要求时才开），
+ * 点「保存到手表」后把改过的源代码传回来，书源脚本得到的内容和在本机浏览器里点 ✓ 一样。
  *
- * 网址里带随机串，只有扫到二维码的设备能打开；页面关闭后立即失效。
+ * 网址里带随机串，只有扫到二维码的设备能打开；[stop] 以后立即失效。它与「网页传书」无关，不会带出那边的接口。
  */
-internal object WatchPages {
+internal class WatchPageServer(
+    private val html: String,
+    host: String = LOCAL,
+    port: Int = 0,
+    /** 不为空时能把改过的网页传回来 */
+    private val onDone: ((String) -> Unit)? = null,
+) : NanoHTTPD(host, port) {
 
-    private class Entry(val html: String, val onDone: (String) -> Unit)
+    private val key = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+    private val address = host
 
-    private const val PAGE = "/watch/page/"
-    private const val DONE = "/watch/done/"
-    private const val MAX_BODY = 4 * 1024 * 1024
-    private val entries = ConcurrentHashMap<String, Entry>()
+    /** 上次有人打开或保存的时间 */
+    @Volatile
+    var lastUsed = System.nanoTime()
+        private set
 
-    /** 返回网页路径 */
-    fun publish(html: String, onDone: (String) -> Unit): String {
-        val bytes = ByteArray(8).also { SecureRandom().nextBytes(it) }
-        val key = bytes.joinToString("") { "%02x".format(it) }
-        entries[key] = Entry(withSaveBar(html), onDone)
-        return PAGE + key
-    }
+    val url get() = "http://$address:$listeningPort$PAGE$key"
 
-    fun remove(path: String) {
-        entries.remove(path.removePrefix(PAGE))
-    }
+    fun open() = apply { start(SOCKET_READ_TIMEOUT, true) }
 
-    /** 不是这里的网址返回 null，交给原来的网页服务处理 */
-    fun serve(session: IHTTPSession): Response? {
-        val uri = session.uri
-        return when {
-            uri.startsWith(PAGE) && session.method == Method.GET -> {
-                val entry = entries[uri.removePrefix(PAGE)] ?: return expired()
-                NanoHTTPD.newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", entry.html)
-                    .apply { addHeader("Cache-Control", "no-store") }
-            }
-            uri.startsWith(DONE) && session.method == Method.POST -> {
-                val entry = entries[uri.removePrefix(DONE)] ?: return expired()
-                val body = readBody(session)
-                    ?: return NanoHTTPD.newFixedLengthResponse(Response.Status.BAD_REQUEST, "text/plain", "bad request")
-                entry.onDone(body)
-                NanoHTTPD.newFixedLengthResponse("ok")
-            }
-            else -> null
+    override fun serve(session: IHTTPSession): Response = when {
+        session.uri == PAGE + key && session.method == Method.GET -> {
+            lastUsed = System.nanoTime()
+            newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", html)
+                .apply { addHeader("Cache-Control", "no-store") }
         }
+        session.uri == DONE + key && session.method == Method.POST && onDone != null -> {
+            lastUsed = System.nanoTime()
+            val body = readBody(session)
+            if (body == null) {
+                newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "bad request")
+            } else {
+                onDone.invoke(body)
+                newFixedLengthResponse("ok")
+            }
+        }
+        else -> newFixedLengthResponse(
+            Response.Status.NOT_FOUND,
+            "text/html; charset=utf-8",
+            "<meta name=viewport content='width=device-width'><h3>页面已失效</h3><p>请在手表上重新打开，再扫一次码。</p>",
+        )
     }
-
-    private fun expired() = NanoHTTPD.newFixedLengthResponse(
-        Response.Status.NOT_FOUND,
-        "text/html; charset=utf-8",
-        "<meta name=viewport content='width=device-width'><h3>页面已失效</h3><p>请在手表上重新打开，再扫一次码。</p>",
-    )
 
     private fun readBody(session: IHTTPSession): String? {
         val length = session.headers["content-length"]?.toIntOrNull() ?: return null
@@ -74,6 +67,23 @@ internal object WatchPages {
             offset += read
         }
         return String(buffer, Charsets.UTF_8)
+    }
+
+    companion object {
+        const val LOCAL = "127.0.0.1"
+        private const val PAGE = "/page/"
+        private const val DONE = "/done/"
+        private const val MAX_BODY = 4 * 1024 * 1024
+
+        /** 固定用一个端口，网页存在浏览器里的数据下次打开还在；被占用时随便换一个 */
+        private const val STABLE_PORT = 18763
+
+        /** 订阅源的启动页：没有自己的网址，又要能存数据 */
+        fun openStable(html: String): WatchPageServer = try {
+            WatchPageServer(html, port = STABLE_PORT).open()
+        } catch (_: BindException) {
+            WatchPageServer(html).open()
+        }
     }
 }
 

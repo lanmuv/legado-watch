@@ -83,6 +83,24 @@ rootProject.file("watch.properties").withInputStream { watchProps.load(it) }
 def watchVersionCode = watchProps.getProperty("versionCode").toInteger()
 def watchVersionName = watchProps.getProperty("versionName")
 
+// 手表版的测试类型、lint、ABI 和快速构建都是整个模块的设置，和手机渠道放在一起构建会互相影响，所以两边分开：
+// 点名要手表任务时只有手表变体；assembleRelease 这类聚合任务只构建手机渠道；两种写在同一条命令里直接报错。
+def requested = gradle.startParameter.taskNames
+def requestedAppTasks = requested.indices
+        .findAll { it == 0 || requested[it - 1] != '--tests' } // 后面跟的是测试类名
+        .collect { requested[it] }
+        .findAll { !it.startsWith('-') && (!it.startsWith(':') || it.toLowerCase().startsWith(':app:')) }
+        .collect { it.tokenize(':').last().toLowerCase() }
+def watchRequested = requestedAppTasks.any { it.contains('watch') }
+def phoneTasks = requestedAppTasks.findAll {
+    !it.contains('watch') && it ==~ /(assemble|bundle|package|install|build|check|test|connected|lint|compile|ksp|merge|minify).*/
+}
+if (watchRequested && !phoneTasks.isEmpty()) {
+    throw new GradleException("手表版不能和其他渠道在同一次构建里：${phoneTasks.join(' ')}。请分成两条命令执行")
+}
+// 不混淆的手表包，只在模拟器上验证界面时用
+def watchFast = watchRequested && project.hasProperty('watchFast')
+
 def name = "legado"
 def version = "3." + releaseTime()
 def gitCommits = 0
@@ -192,9 +210,9 @@ android {
             }
             applicationIdSuffix = '.release'
 
-            // 手表版在模拟器上验证界面时用 -PwatchFast 跳过混淆，正式包不要带
-            minifyEnabled = !project.hasProperty('watchFast')
-            shrinkResources = !project.hasProperty('watchFast')
+            // 手表版在模拟器上验证界面时用 -PwatchFast 跳过混淆，正式包不要带；对其他渠道不起作用
+            minifyEnabled = !watchFast
+            shrinkResources = !watchFast
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro', 'cronet-proguard-rules.pro'
         }
         debug {
@@ -211,7 +229,7 @@ android {
         }
     }
     // 手表版只构建 release，单元测试也跑 release，省掉整套 debug 编译
-    if (gradle.startParameter.taskNames.any { it.toLowerCase().contains('watch') }) {
+    if (watchRequested) {
         testBuildType = 'release'
         // 构建服务器内存不够同时跑 lint 和 R8；需要时单独执行 :app:lintAppWatchRelease
         lint.checkReleaseBuilds = false
@@ -221,7 +239,7 @@ android {
     // 配置缓存已关闭（gradle.properties: unsafe.configuration-cache=false），读取任务名安全。
     def enableAbiSplits = gradle.startParameter.taskNames.any {
         it.toLowerCase().contains('release')
-    } && !gradle.startParameter.taskNames.any { it.toLowerCase().contains('watch') } // 手表版只出一个包
+    } && !watchRequested // 手表版只出一个包
     logger.lifecycle("ABI splits enabled: {} (tasks: {})", enableAbiSplits, gradle.startParameter.taskNames)
     splits {
         abi {
@@ -306,6 +324,14 @@ android {
         disable 'MissingTranslation'
     }
 
+}
+
+androidComponents {
+    beforeVariants(selector().all()) { variant ->
+        def isWatch = variant.flavorName == 'appWatch'
+        if (watchRequested) variant.enable = isWatch
+        else if (isWatch && !phoneTasks.isEmpty()) variant.enable = false
+    }
 }
 
 // 手表版不接 Firebase：google-services.json 里没有它的包名，关掉对应任务即可

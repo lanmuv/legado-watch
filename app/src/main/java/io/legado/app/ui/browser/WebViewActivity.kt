@@ -124,6 +124,7 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
             finish()
             return
         }
+        SourceVerificationHelp.onWatchPageOpened(intent.getStringExtra(SourceVerificationHelp.EXTRA_REQUEST))
         pooledWebView = WebViewPool.acquire(this)
         currentWebView = pooledWebView.realWebView
         binding.webViewContainer.addView(currentWebView)
@@ -437,7 +438,10 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
     }
 
     override fun finish() {
-        SourceVerificationHelp.checkResult(viewModel.sourceOrigin)
+        // 手表上同一书源可能还有别的网页在等结果，只有等着的那个才能答复
+        if (!WatchMode.enabled || SourceVerificationHelp.isWaitingFor(intent.getStringExtra(SourceVerificationHelp.EXTRA_REQUEST))) {
+            SourceVerificationHelp.checkResult(viewModel.sourceOrigin)
+        }
         super.finish()
     }
 

@@ -15,7 +15,6 @@ import io.legado.app.service.WebService
 import io.legado.app.utils.GSON
 import io.legado.app.utils.LogUtils
 import io.legado.app.utils.stackTraceStr
-import io.legado.app.watch.WatchMode
 import io.legado.app.web.utils.AssetsWeb
 import kotlinx.coroutines.runBlocking
 import okio.Pipe
@@ -60,7 +59,6 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
 
     override fun serve(session: IHTTPSession): Response {
         WebService.serve()
-        WatchMode.ui?.serveWeb(session)?.let { return it }
         var returnData: ReturnData? = null
         //必须保留完整头（含boundary）：用contentType重写会剥掉boundary，multipart解析必然失败
         val ct = ContentType(session.headers["content-type"]).tryUTF8()

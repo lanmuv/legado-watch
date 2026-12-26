@@ -19,5 +19,37 @@
     "ruleContent": ".body@html",
     "style": "body{color:#222}h1{color:#c00}",
     "injectJs": "document.body.insertAdjacentHTML('beforeend','<p>注入脚本已执行 '+(typeof java)+'</p>')"
+  },
+  {
+    "sourceUrl": "http://10.0.2.2:8099/rss2",
+    "sourceName": "订阅无脚本",
+    "enabled": true,
+    "enableJs": false,
+    "loadWithBaseUrl": false,
+    "articleStyle": 0,
+    "type": 0,
+    "sortUrl": "头条::http://10.0.2.2:8099/feed?s=a&page={{page}}\n科技::http://10.0.2.2:8099/feed?s=b&page={{page}}",
+    "searchUrl": "http://10.0.2.2:8099/feed?s=find&q={{key}}&page={{page}}",
+    "ruleArticles": ".a",
+    "ruleNextPage": "PAGE",
+    "ruleTitle": "a@text",
+    "rulePubDate": "i@text",
+    "ruleImage": "img@src",
+    "ruleLink": "a@href",
+    "ruleDescription": "",
+    "ruleContent": ".body@html##$##<p id=\"s\">脚本没有运行</p><script>document.getElementById(\"s\").textContent=\"脚本运行了 \"+location.href</script>",
+    "style": "body{color:#222}h1{color:#c00}",
+    "injectJs": "document.body.insertAdjacentHTML('beforeend','<p>注入脚本已执行 '+(typeof java)+'</p>')"
+  },
+  {
+    "sourceUrl": "start-page",
+    "sourceName": "订阅启动页",
+    "enabled": true,
+    "enableJs": true,
+    "loadWithBaseUrl": false,
+    "articleStyle": 0,
+    "type": 0,
+    "startHtml": "<html><head><title>启动页</title></head><body><h2 id=\"h\">等</h2></body></html>",
+    "startJs": "var n=+(localStorage.getItem('n')||0)+1;localStorage.setItem('n',n);document.getElementById('h').textContent='启动页第 '+n+' 次 '+location.hostname+' '+(typeof java)"
   }
 ]

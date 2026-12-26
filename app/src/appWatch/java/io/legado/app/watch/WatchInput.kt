@@ -1,5 +1,8 @@
 package io.legado.app.watch
 
+import androidx.compose.foundation.clickable
+import android.text.method.PasswordTransformationMethod
+import android.os.Build
 import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
@@ -67,6 +70,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.delay
 import kotlin.math.sqrt
@@ -81,6 +86,12 @@ data class TextRequest(
     val password: Boolean = false,
     val onDone: (String) -> Unit,
 )
+
+/** 输入法可能在末尾带进换行 */
+internal fun String.trimNewlines() = trim('\r', '\n')
+
+/** 用户点「显示」后，密码过这么久又遮起来 */
+private const val REVEAL = 5_000L
 
 fun Overlays.input(req: TextRequest) = push { close -> TextInputScreen(req, close) }
 
@@ -109,6 +120,13 @@ private fun clipboardText(ctx: Context): String {
 fun TextInputScreen(req: TextRequest, close: () -> Unit) {
     var value by remember { mutableStateOf(TextFieldValue(req.initial, TextRange(req.initial.length))) }
     var ascii by remember { mutableStateOf(req.ascii) }
+    // 密码默认遮住，用户点了才显示一会儿
+    var revealed by remember { mutableStateOf(false) }
+    val masked = req.password && !revealed
+    if (revealed) LaunchedEffect(Unit) {
+        delay(REVEAL)
+        revealed = false
+    }
     val ctx = LocalContext.current
 
     /** 在光标处插入（系统输入法和内置键盘共用） */
@@ -132,7 +150,7 @@ fun TextInputScreen(req: TextRequest, close: () -> Unit) {
     }
 
     fun paste() {
-        val clip = clipboardText(ctx).trim()
+        val clip = clipboardText(ctx).let { if (req.password) it.trimNewlines() else it.trim() }
         if (clip.isEmpty()) ctx.toastOnUi("剪贴板是空的") else insert(clip)
     }
 
@@ -145,6 +163,8 @@ fun TextInputScreen(req: TextRequest, close: () -> Unit) {
         AsciiLayout(
             req = req,
             text = value.text,
+            masked = masked,
+            onReveal = { revealed = !revealed },
             onKey = ::insert,
             onDelete = ::backspace,
             onClear = { value = TextFieldValue("") },
@@ -157,6 +177,8 @@ fun TextInputScreen(req: TextRequest, close: () -> Unit) {
         ImeLayout(
             req = req,
             value = value,
+            masked = masked,
+            onReveal = { revealed = !revealed },
             onValue = { value = it },
             onPaste = ::paste,
             onAscii = { ascii = true },
@@ -171,6 +193,8 @@ fun TextInputScreen(req: TextRequest, close: () -> Unit) {
 private fun ImeLayout(
     req: TextRequest,
     value: TextFieldValue,
+    masked: Boolean,
+    onReveal: () -> Unit,
     onValue: (TextFieldValue) -> Unit,
     onPaste: () -> Unit,
     onAscii: () -> Unit,
@@ -191,6 +215,7 @@ private fun ImeLayout(
             onValue = onValue,
             hint = req.hint,
             password = req.password,
+            masked = masked,
             accent = WColors.accent.toArgb(),
             modifier = Modifier
                 .fillMaxWidth()
@@ -204,11 +229,20 @@ private fun ImeLayout(
             RoundButton(Icons.Rounded.Close, "取消", size = 34.dp, onClick = onCancel)
             RoundButton(Icons.Rounded.ContentPaste, "粘贴", size = 34.dp, onClick = onPaste)
             RoundButton(Icons.Rounded.Abc, "英文键盘", size = 34.dp, onClick = onAscii)
+            if (req.password) RevealButton(masked, onReveal)
         }
         Spacer(Modifier.height(8.dp))
         RoundButton(Icons.Rounded.Check, "确定", size = 40.dp, filled = true, onClick = onDone)
     }
 }
+
+@Composable
+private fun RevealButton(masked: Boolean, onReveal: () -> Unit) = RoundButton(
+    if (masked) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+    if (masked) "显示密码" else "遮住密码",
+    size = 34.dp,
+    onClick = onReveal,
+)
 
 /** 能把「仅移动光标」也报出来的 EditText（TextWatcher 只管文字变化） */
 private class ImeEditText(ctx: Context) : EditText(ctx) {
@@ -232,6 +266,7 @@ private fun ImeField(
     onValue: (TextFieldValue) -> Unit,
     hint: String,
     password: Boolean,
+    masked: Boolean,
     accent: Int,
     modifier: Modifier,
 ) {
@@ -250,15 +285,18 @@ private fun ImeField(
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 this.hint = hint
                 highlightColor = ColorUtils.setAlphaComponent(accent, 0x66)
-                textCursorDrawable = GradientDrawable().apply {
-                    setColor(accent)
-                    setSize(with(density) { 2.dp.roundToPx() }, 0)
+                // 安卓 9 不能在代码里换光标，用系统默认的
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    textCursorDrawable = GradientDrawable().apply {
+                        setColor(accent)
+                        setSize(with(density) { 2.dp.roundToPx() }, 0)
+                    }
                 }
                 // 多行排版，但告诉输入法的类型不带 MULTI_LINE，输入法才显示「完成」键而不是换行
                 isSingleLine = false
                 setRawInputType(
                     if (password) {
-                        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                     } else {
                         InputType.TYPE_CLASS_TEXT
                     },
@@ -286,6 +324,12 @@ private fun ImeField(
             }
         },
         update = { et ->
+            if (password) {
+                val shown = et.transformationMethod !is PasswordTransformationMethod
+                if (shown == masked) {
+                    et.transformationMethod = if (masked) PasswordTransformationMethod.getInstance() else null
+                }
+            }
             // 粘贴 / 语音输入等从外部改了内容时同步进来；内容相同则不动，避免打断输入法的组字
             if (et.text.toString() != value.text) {
                 et.setText(value.text)
@@ -321,6 +365,8 @@ private class K(val label: String, val weight: Float = 1f, val icon: ImageVector
 private fun AsciiLayout(
     req: TextRequest,
     text: String,
+    masked: Boolean,
+    onReveal: () -> Unit,
     onKey: (String) -> Unit,
     onDelete: () -> Unit,
     onClear: () -> Unit,
@@ -387,25 +433,35 @@ private fun AsciiLayout(
                 .padding(top = fieldTop),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(
+            Row(
                 Modifier
                     .width(fieldW)
                     .height(fieldH)
                     .clip(RoundedCornerShape(12.dp))
                     .background(WColors.surface)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                    .verticalScroll(rememberScrollState(Int.MAX_VALUE)),
+                    .then(if (req.password) Modifier.clickable(onClickLabel = if (masked) "显示密码" else "遮住密码", onClick = onReveal) else Modifier)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 Text(
                     when {
+                        text.isNotEmpty() && masked -> "•".repeat(text.length) + "▏"
                         text.isNotEmpty() -> "$text▏"
                         req.hint.isNotEmpty() -> req.hint
                         else -> req.title
                     },
+                    Modifier.weight(1f).verticalScroll(rememberScrollState(Int.MAX_VALUE)),
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
                     color = if (text.isEmpty()) WColors.faint else WColors.text,
                 )
+                if (req.password) {
+                    Icon(
+                        if (masked) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                        if (masked) "显示密码" else "遮住密码",
+                        Modifier.size(16.dp),
+                        tint = WColors.dim,
+                    )
+                }
             }
         }
 
