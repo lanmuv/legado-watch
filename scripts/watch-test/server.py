@@ -1,6 +1,7 @@
 # 测试网站，在构建服务器上运行，模拟器里的地址是 http://10.0.2.2:8099 。用法：server.py <本目录>
 # /search /book /text 用脚本延迟生成内容；/redirect 跳转；/sniff 加载音频；/gbk 用来换成书源给的内容；
 # /verify 点按钮后种 Cookie；/feed 搜 fail 时返回 500；/search2 /book2 /text2 /api/comments 给「段评测试」；/feed /art 给「订阅测试」；
+# /search3 /book3 /book4 /text4 /captcha 给「边界测试」：搜 f 开头的词直接断开，搜 n 开头的都没有结果；/book3 的目录第二次才有；
 # /<名字>.json 是要导入的测试源
 import http.server, json, sys, urllib.parse
 from datetime import datetime
@@ -20,7 +21,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.log_message(); p=urllib.parse.urlparse(self.path); q=urllib.parse.parse_qs(p.query)
         ck=self.headers.get('Cookie') or ''
-        if p.path in ('/source.json','/source2.json','/rss.json'): return self.out(open(sys.argv[1]+p.path,'rb').read(),'application/json')
+        if p.path in ('/source.json','/source2.json','/source3.json','/rss.json'): return self.out(open(sys.argv[1]+p.path,'rb').read(),'application/json')
         if p.path in('/bubble','/pic'):
             import zlib,struct
             w,h,c=(64,64,b'\xff\x90\x30') if p.path=='/bubble' else (160,90,b'\x30\x90\xff')
@@ -31,10 +32,28 @@ class H(http.server.BaseHTTPRequestHandler):
             pg=int(q.get('page',['1'])[0]); k=q.get('s',['?'])[0]+q.get('q',[''])[0]
             return self.out(HTML%('列表','' if pg>3 else ''.join('<div class=a><a href=/art?k=%s&n=%d>%s 第%d条新闻标题比较长看看怎么换行</a><i>12-%02d</i>%s</div>'%(urllib.parse.quote(k),(pg-1)*8+i,k,(pg-1)*8+i,i,'<img src=/pic>' if i%2 else '') for i in range(1,9))))
         if p.path=='/art': return self.out(HTML%('文章','<div class=body><h1>文章 '+q.get('n',[''])[0]+'</h1><img src=/pic><p>'+'文章内容。'*60+'</p></div><p>不该出现的广告</p>'))
+        # 搜 f、n 开头的词，哪个书源都没有结果；其中 f 开头的「边界测试」会出错
+        k=q.get('q',[''])[0]
+        if p.path in ('/search','/search2','/search3') and k[:1]=='n' or p.path in ('/search','/search2') and k[:1]=='f': return self.out(HTML%('搜索','没有'))
         if p.path=='/api/comments': return self.out(json.dumps({'list':['第一条段评','第二条段评 '+q.get('p',[''])[0]]},ensure_ascii=False),'application/json')
         if p.path=='/rv.js': return self.out('window.late=1','text/javascript')
         if p.path=='/book2': return self.out(HTML%('书','<h1>段评测试书</h1><ul>'+''.join('<li><a href=/text2?n=%d>第%d章 段评</a></li>'%(i,i) for i in range(1,4))+'</ul>'))
         if p.path=='/search2': return self.out(HTML%('搜','<div class=item><a href=/book2>段评测试书</a><i>作者乙</i></div>'))
+        if p.path=='/search3':
+            if k[:1]=='f': self.close_connection=True; return self.connection.close()
+            return self.out(HTML%('搜',''.join('<div class=item><a href=/book%d>%s</a><i>作者丙</i></div>'%x for x in ((3,'缺目录的书'),(4,'四百章的书')))))
+        if p.path=='/book3':
+            H.toc=getattr(H,'toc',0)+1
+            return self.out(HTML%('书','<h1>缺目录的书</h1><ul>'+('<li><a href=/text4?n=1>第1章 补上了</a></li>' if H.toc>3 else '')+'</ul>'))
+        if p.path=='/book4': return self.out(HTML%('书','<h1>四百章的书</h1><ul>'+''.join('<li><a href=/text4?n=%d>第%d章 标题</a></li>'%(i,i) for i in range(1,401))+'</ul>'))
+        if p.path=='/text4': return self.out(HTML%('章','<div id=c><p>这是第 '+q.get('n',[''])[0]+' 章的正文。</p>'+'<p>有广告词的一段文字。</p>'*30+'</div>'))
+        if p.path=='/captcha':
+            import zlib,struct,random
+            w,h=200,70; c=bytes(random.choice((40,120,200)) for _ in range(3)); H.code=getattr(H,'code',0)+1
+            ch=lambda k,d: struct.pack('>I',len(d))+k+d+struct.pack('>I',zlib.crc32(k+d))
+            # 第几次取就画几条竖线，看得出有没有换图
+            row=b''.join(c if x%20<8 and x//20<H.code else b'\xff\xff\xff' for x in range(w))
+            return self.out(b'\x89PNG\r\n\x1a\n'+ch(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))+ch(b'IDAT',zlib.compress((b'\0'+row)*h))+ch(b'IEND',b''),'image/png')
         if p.path=='/text2': return self.out('正文')
         if p.path=='/search': return self.out(HTML%('搜索','<div id=r></div><script>setTimeout(()=>{r.innerHTML="<div class=item><a href=/book>内核测试书 '+q.get('q',[''])[0]+'</a><i>作者甲</i></div>"},700)</script>'),Content_Security_Policy="script-src 'unsafe-inline'",Set_Cookie='sid=fromserver; Path=/')
         if p.path=='/book': return self.out(HTML%('书','<h1>内核测试书</h1><ul></ul><script>setTimeout(()=>{for(let i=1;i<4;i++)document.querySelector("ul").innerHTML+=`<li><a href=/text?n=${i}>第${i}章 测试</a></li>`},300)</script>'))

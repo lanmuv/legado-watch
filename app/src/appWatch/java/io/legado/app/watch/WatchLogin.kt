@@ -82,7 +82,8 @@ internal object WatchLogin {
             submit.isEnabled = !running
             submit.alpha = if (running) 0.6f else 1f
             submit.text = if (running) "正在登录…" else if (error != null) "重试登录" else "确认登录"
-            reason.text = error?.let { "没有登录成功：$it" }.orEmpty()
+            // 脚本出错时后面带着一大段源码，完整内容在日志里
+            reason.text = error?.let { "没有登录成功：${it.lineSequence().first()}" }.orEmpty()
             reason.visibility = if (error == null) View.GONE else View.VISIBLE
         }
         column.addView(

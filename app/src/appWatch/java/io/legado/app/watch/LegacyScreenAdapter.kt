@@ -52,7 +52,7 @@ object LegacyScreenAdapter : Application.ActivityLifecycleCallbacks {
 
     override fun onActivityStarted(activity: Activity) {
         // 全屏内容自己处理圆屏，不缩进
-        if (activity is WatchActivity || activity is WatchBrowserActivity || activity is ReadBookActivity ||
+        if (activity is WatchActivity || activity is WatchBrowserActivity || activity is WatchCaptchaActivity || activity is ReadBookActivity ||
             activity is ReadMangaActivity || activity is VideoPlayerActivity || activity is AudioPlayActivity
         ) {
             return

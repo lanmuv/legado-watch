@@ -154,7 +154,7 @@ internal class SwipeBack(private val activity: Activity, private val dialog: Win
     private fun isEnabled(): Boolean = when {
         dialog != null -> true
         // 自己的页面由 SwipeToClose 处理
-        activity is WatchActivity || activity is WatchBrowserActivity || activity is AudioPlayActivity -> false
+        activity is WatchActivity || activity is WatchBrowserActivity || activity is WatchCaptchaActivity || activity is AudioPlayActivity -> false
         activity is ReadBookActivity -> activity.isScroll && activity.bottomDialog == 0 // 左右滑是翻页
         else -> true
     }

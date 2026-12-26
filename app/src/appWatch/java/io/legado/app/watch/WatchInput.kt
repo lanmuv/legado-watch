@@ -405,25 +405,25 @@ private fun NumberScreen(title: String, max: Int, unit: String, shortcuts: List<
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val d = minOf(maxWidth, maxHeight)
-        Column(Modifier.fillMaxWidth().padding(top = d * 0.07f), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth().padding(top = d * 0.05f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, fontSize = 12.sp, lineHeight = 15.sp, color = WColors.accent, maxLines = 1)
             Text(
                 text.ifEmpty { "–" } + " $unit",
-                fontSize = 20.sp,
-                lineHeight = 25.sp,
+                fontSize = 19.sp,
+                lineHeight = 22.sp,
                 color = if (wrong) WColors.error else WColors.text,
                 maxLines = 1,
             )
-            Text(if (wrong) "只有 1 – $max" else "1 – $max", fontSize = 11.sp, lineHeight = 14.sp, color = if (wrong) WColors.error else WColors.dim, maxLines = 1)
+            Text(if (wrong) "只有 1 – $max" else "1 – $max", fontSize = 11.sp, lineHeight = 15.sp, color = if (wrong) WColors.error else WColors.dim, maxLines = 1)
         }
         val row = d * 0.145f
         if (shortcuts.isNotEmpty()) {
-            KeyRow(d, d * 0.31f, d * 0.115f, shortcuts.map { K(it.label, dark = true) { close(); it.action() } })
+            KeyRow(d, d * 0.325f, d * 0.11f, shortcuts.map { K(it.label, dark = true) { close(); it.action() } })
         }
-        KeyRow(d, d * 0.435f, row, digits("12345"))
-        KeyRow(d, d * 0.58f, row, digits("67890"))
+        KeyRow(d, d * 0.44f, row, digits("12345"))
+        KeyRow(d, d * 0.585f, row, digits("67890"))
         KeyRow(
-            d, d * 0.725f, row,
+            d, d * 0.73f, row,
             listOf(
                 K("取消", icon = Icons.Rounded.Close, dark = true, tap = close),
                 K("⌫", icon = Icons.AutoMirrored.Rounded.Backspace, dark = true, long = { text = "" }) { text = text.dropLast(1) },
