@@ -118,7 +118,7 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
      * 从 WebViewPool 获取 WebView 实例，加载 URL 或 HTML 内容
      */
     override fun onActivityCreated(savedInstanceState: Bundle?) {
-        if (WatchMode.webViewMissing(this, intent.getStringExtra("url")) { putExtras(this@WebViewActivity.intent) }) {
+        if (WatchMode.opensPage(this, intent.getStringExtra("url"), intent) { putExtras(this@WebViewActivity.intent) }) {
             // 等着验证结果的书源要立刻得到答复，否则会一直等到超时。（书源打开网页不经过这里，直接去手表的网页页面）
             viewModel.sourceOrigin = intent.getStringExtra("sourceOrigin") ?: ""
             finish()

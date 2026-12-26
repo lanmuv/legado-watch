@@ -171,12 +171,7 @@ class BottomWebViewDialog() :
 
     override fun show(manager: FragmentManager, tag: String?) {
         val args = arguments
-        if (WatchMode.webViewMissing(appCtx, args?.getString("url")) {
-                putExtra("title", args?.getString("title"))
-                putExtra("html", args?.getString("html"))
-                putExtra("sourceOrigin", args?.getString("sourceKey"))
-            }
-        ) return
+        if (args != null && WatchMode.opensDialogPage(appCtx, args)) return
         kotlin.runCatching {
             manager.beginTransaction().remove(this).commit()
             super.show(manager, tag)

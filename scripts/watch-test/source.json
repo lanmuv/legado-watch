@@ -1,0 +1,36 @@
+[
+  {
+    "bookSourceUrl": "http://10.0.2.2:8099",
+    "bookSourceName": "内核测试",
+    "bookSourceType": 0,
+    "enabled": true,
+    "enabledExplore": true,
+    "customOrder": 0,
+    "weight": 0,
+    "lastUpdateTime": 0,
+    "respondTime": 180000,
+    "header": "{\"X-Test\":\"hdr\"}",
+    "loginUrl": "http://10.0.2.2:8099/verify",
+    "searchUrl": "/search?q={{key}},{\"webView\":true}",
+    "ruleSearch": {
+      "bookList": ".item",
+      "name": "a@text",
+      "author": "i@text",
+      "bookUrl": "a@href"
+    },
+    "ruleBookInfo": {
+      "name": "h1@text",
+      "author": "",
+      "tocUrl": "@js:baseUrl+',{\"webView\":true}'"
+    },
+    "ruleToc": {
+      "chapterList": "li",
+      "chapterName": "a@text",
+      "chapterUrl": "a@href##$##,{\"webView\":true}"
+    },
+    "ruleContent": {
+      "content": "@js:\nvar o=[];\nfunction t(n,f){try{o.push(n+': '+String(f()).slice(0,120))}catch(e){o.push(n+' 出错: '+e)}}\nt('正文',function(){return org.jsoup.Jsoup.parse(result).select('#c').text()});\nt('取值',function(){return java.webView(null,'http://10.0.2.2:8099/text?n=2','document.title+\"|\"+navigator.userAgent.slice(0,30)')});\nt('换页',function(){return java.webView('<title>中文换上</title><p id=x>换上的内容</p>','http://10.0.2.2:8099/gbk','document.title+\"|\"+document.characterSet+\"|\"+x.textContent+\"|\"+location.href')});\nt('无网址',function(){return java.webView('<p id=x>没有网址</p>',null,'x.textContent')});\nt('嗅探',function(){return java.webViewGetSource(null,'http://10.0.2.2:8099/sniff',null,'.*real-track.*')});\nt('跳转',function(){return java.webViewGetOverrideUrl('<script>setTimeout(function(){location.href=\"weixin://pay/123\"},300)</script>','http://10.0.2.2:8099/gbk',null,'weixin:.*')});\nt('302',function(){return java.webView(null,'http://10.0.2.2:8099/redirect','location.pathname')});\nt('对象',function(){return java.webView(null,'http://10.0.2.2:8099/text?n=3','({a:1})')});\nt('严格',function(){return java.webView(null,'http://10.0.2.2:8099/csp','c.textContent+\"|\"+h.textContent')});\nt('指定UA',function(){return java.ajax('http://10.0.2.2:8099/csp,'+JSON.stringify({webView:true,webJs:'h.textContent',headers:{'User-Agent':'WatchTest/1.0'}}))});\no.join('\\n')"
+    },
+    "ruleExplore": {}
+  }
+]

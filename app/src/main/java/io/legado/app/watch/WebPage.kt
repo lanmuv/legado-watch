@@ -6,7 +6,7 @@ import io.legado.app.help.http.CookieStore
 import io.legado.app.utils.NetworkUtils
 
 /** 交给网页内核打开的网页。[html] 不为空时用它代替 [url] 的内容 */
-class WebPage(
+data class WebPage(
     val url: String,
     val html: String? = null,
     val headers: Map<String, String> = emptyMap(),

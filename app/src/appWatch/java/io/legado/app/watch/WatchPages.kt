@@ -85,13 +85,13 @@ internal fun withSaveBar(html: String): String {
     return if (at < 0) html + bar else html.substring(0, at) + bar + html.substring(at)
 }
 
-/** 从网页内核带回的源代码里去掉 [withSaveBar] 加的内容 */
-internal fun withoutSaveBar(html: String) = html.replace(ADDED, "")
+/** 从网页内核带回的源代码里去掉 [withSaveBar] 和 [WebBridge] 加的内容 */
+internal fun withoutAdded(html: String) = html.replace(ADDED, "")
 
 private const val VIEWPORT = """<meta id="wrist-save-vp" name="viewport" content="width=device-width,initial-scale=1">"""
 
 private val ADDED = Regex(
-    """<meta id="wrist-save-vp"[^>]*>|<div id="wrist-save".*?</div>\s*|<script id="wrist-save-js">.*?</script>""",
+    """<meta id="wrist-save-vp"[^>]*>|<div id="wrist-save".*?</div>\s*|<script id="wrist-(?:save-js|bridge)">.*?</script>""",
     RegexOption.DOT_MATCHES_ALL,
 )
 
@@ -103,7 +103,7 @@ document.body.style.paddingBottom='96px';
 btn.onclick=function(){
 btn.disabled=true;btn.textContent='正在保存…';
 var copy=document.documentElement.cloneNode(true);
-['wrist-save','wrist-save-js','wrist-save-vp'].forEach(function(id){var n=copy.querySelector('#'+id);if(n)n.remove();});
+['wrist-save','wrist-save-js','wrist-save-vp','wrist-bridge'].forEach(function(id){var n=copy.querySelector('#'+id);if(n)n.remove();});
 fetch(location.pathname.replace('/page/','/done/'),{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:copy.outerHTML})
 .then(function(r){if(!r.ok)throw new Error(r.status);btn.textContent='已保存，可以关掉这个页面';})
 .catch(function(){btn.disabled=false;btn.textContent='没有连上手表，点此重试';});

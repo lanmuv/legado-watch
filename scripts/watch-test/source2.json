@@ -1,0 +1,35 @@
+[
+  {
+    "bookSourceUrl": "http://10.0.2.2:8099/rv",
+    "bookSourceName": "段评测试",
+    "bookSourceType": 0,
+    "enabled": true,
+    "enabledExplore": false,
+    "customOrder": 1,
+    "weight": 0,
+    "lastUpdateTime": 0,
+    "respondTime": 180000,
+    "searchUrl": "http://10.0.2.2:8099/search2?q={{key}}",
+    "ruleSearch": {
+      "bookList": ".item",
+      "name": "a@text",
+      "author": "i@text",
+      "bookUrl": "a@href"
+    },
+    "ruleBookInfo": {
+      "name": "h1@text"
+    },
+    "ruleToc": {
+      "chapterList": "li",
+      "chapterName": "a@text",
+      "chapterUrl": "a@href"
+    },
+    "ruleExplore": {},
+    "loginUrl": "function login(){}\nfunction rv(u){java.showBrowser(u,PAGE,PRE)}",
+    "loginUi": "[{\"name\": \"段评\", \"type\": \"button\", \"action\": \"rv('http://10.0.2.2:8099/review')\"}, {\"name\": \"坏域名\", \"type\": \"button\", \"action\": \"rv('https://no-such-host.invalid/review')\"}, {\"name\": \"空网址\", \"type\": \"button\", \"action\": \"rv('')\"}, {\"name\": \"设置页\", \"type\": \"button\", \"action\": \"java.toast('选了 '+String(java.startBrowserAwait('data:text/html;charset=utf-8,'+encodeURIComponent('<h3>线路</h3><p>选一个</p>'),'线路设置').body()).length)\"}]",
+    "ruleContent": {
+      "content": "@js:\nvar c=\"x\";\n'<p>第一段正文<img src=\"http://10.0.2.2:8099/bubble,'+JSON.stringify({style:'TEXT',click:'java.showBrowser(\\'http://10.0.2.2:8099/review\\',PAGE,PRE)'})+'\"></p><p>'+new Array(40).join('第二段正文内容。')+'</p>'"
+    },
+    "jsLib": "var PAGE=\"<!DOCTYPE html><html><head><meta name=\\\"viewport\\\" content=\\\"width=device-width\\\"><title>段评</title></head><body style=\\\"background:#111;color:#eee;padding:40px 30px;font-size:15px\\\"><ul id=\\\"l\\\"><li>加载中</li></ul><button id=\\\"b\\\">回复</button><button id=\\\"c\\\">关闭</button><script>loadReviews().then(function(t){l.innerHTML=t.map(function(x){return \\\"<li>\\\"+x+\\\"</li>\\\"}).join(\\\"\\\")}).catch(function(e){l.innerHTML=\\\"<li>加载失败 \\\"+e+\\\"</li>\\\"});b.onclick=openReply;c.onclick=function(){window.close()}</script></body></html>\";\nvar PRE=\"window.loadReviews=async function(){var out=[];\\nvar r=JSON.parse(await ajaxAwait(\\\"http://10.0.2.2:8099/api/comments?p=async\\\"));out=out.concat(r.list);\\nout.push(\\\"同步 \\\"+JSON.parse(java.ajax(\\\"http://10.0.2.2:8099/api/comments?p=sync\\\")).list[1]);\\ncache.put(\\\"rv_k\\\",\\\"存了</script>\\\");out.push(\\\"缓存 \\\"+cache.get(\\\"rv_k\\\").replace(\\\"<\\\",\\\"(\\\"));\\njava.put(\\\"vk\\\",\\\"变量值\\\");out.push(\\\"变量 \\\"+java.get(\\\"vk\\\"));\\nout.push(\\\"书源 \\\"+(typeof source.getKey)+\\\" \\\"+(await run(\\\"source.bookSourceName\\\")));\\nout.push(\\\"加密 \\\"+java.md5Encode(\\\"abc\\\").slice(0,6));\\ntry{await getAwait(\\\"http://127.0.0.1:1/x\\\",\\\"{}\\\")}catch(e){out.push(\\\"出错能收到\\\")}\\nout.push(\\\"内核取 \\\"+await webViewAwait(null,\\\"http://10.0.2.2:8099/text?n=5\\\",\\\"document.title\\\"));\\nreturn out};\\nwindow.openReply=function(){java.showBrowser(\\\"http://10.0.2.2:8099/gbk\\\",\\\"<head><title>回复</title></head><body><h2 id=h>等</h2>\\\",\\\"window.addEventListener('load',async function(){h.textContent='回复页 '+JSON.parse(await ajaxAwait('http://10.0.2.2:8099/api/comments?p=2')).list[1]})\\\")};\";"
+  }
+]

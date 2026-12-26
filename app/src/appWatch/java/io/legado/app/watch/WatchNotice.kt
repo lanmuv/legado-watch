@@ -2,7 +2,7 @@ package io.legado.app.watch
 
 import android.app.Activity
 import android.app.Dialog
-import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -48,9 +48,10 @@ internal object WatchNotice {
         }
         val window = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         column.addView(
-            WatchLogin.pill(activity, "知道了", WColors.accent.toArgb(), Color.BLACK) { window.dismiss() },
+            WatchLogin.pill(activity, "知道了", WColors.accent.toArgb(), WColors.onAccent.toArgb()) { window.dismiss() },
             LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = gap * 2 },
         )
+        window.window?.setBackgroundDrawable(ColorDrawable(WColors.background.toArgb()))
         window.setContentView(ScrollView(activity).apply { addView(column, MATCH_PARENT, WRAP_CONTENT) })
         window.setOnDismissListener {
             if (dialog === window) {

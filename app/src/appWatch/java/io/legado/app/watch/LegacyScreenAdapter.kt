@@ -2,7 +2,6 @@ package io.legado.app.watch
 
 import android.app.Activity
 import android.app.Application
-import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.Gravity
@@ -15,6 +14,8 @@ import android.view.WindowManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ScrollView
+import androidx.appcompat.widget.Toolbar
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.ScrollingView
 import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.DialogFragment
@@ -27,6 +28,8 @@ import io.legado.app.ui.book.audio.AudioPlayActivity
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.book.manga.ReadMangaActivity
 import io.legado.app.ui.book.read.page.entities.PageDirection
+import io.legado.app.ui.browser.WebViewActivity
+import io.legado.app.ui.login.SourceLoginActivity
 import io.legado.app.ui.login.SourceLoginDialog
 import io.legado.app.ui.video.VideoPlayerActivity
 import kotlin.math.abs
@@ -56,14 +59,22 @@ object LegacyScreenAdapter : Application.ActivityLifecycleCallbacks {
         }
         val content = activity.findViewById<FrameLayout>(android.R.id.content) ?: return
         val metrics = activity.resources.displayMetrics
-        if (!isRoundWindow(activity)) return
+        if (!isRoundWindow(activity) || isTranslucent(activity)) return
         val size = min(metrics.widthPixels, metrics.heightPixels)
         val side = (size * SIDE_RATIO).toInt()
         // 宽度取两侧缩进后的弦所在高度，顶栏正好放进圆里
         content.setPadding(side, (size * TOP_RATIO).toInt(), side, (size * BOTTOM_RATIO).toInt())
         content.clipToPadding = true
         // 有些页面不继承 BaseActivity，窗口底色是灰的，缩进后四周会露出一圈灰边
-        if (activity !is BaseActivity<*>) content.setBackgroundColor(Color.BLACK)
+        if (activity !is BaseActivity<*>) content.setBackgroundColor(WColors.background.toArgb())
+    }
+
+    /** 只用来弹窗的透明页面：内容是一层半透明的底色，缩进后会在弹窗下面露出一截灰条 */
+    private fun isTranslucent(activity: Activity): Boolean {
+        // 这两个也用透明主题，但有自己的内容
+        if (activity is WebViewActivity || activity is SourceLoginActivity) return false
+        val attrs = activity.obtainStyledAttributes(intArrayOf(android.R.attr.windowIsTranslucent))
+        return attrs.getBoolean(0, false).also { attrs.recycle() }
     }
 
     private fun isRoundWindow(activity: Activity): Boolean {
@@ -132,9 +143,15 @@ object LegacyScreenAdapter : Application.ActivityLifecycleCallbacks {
         val decor = window.decorView
         // 自适应高度的弹窗要等量出实际高度才知道是否超出
         decor.post {
+            trimToolbars(decor)
             if (decor.height > maxHeight) window.setLayout(window.attributes.width, maxHeight)
         }
         attachCallback(activity, window)
+    }
+
+    private fun trimToolbars(view: View) {
+        if (view is Toolbar) return WatchMode.trimToolbar(view.menu)
+        if (view is ViewGroup) for (i in 0 until view.childCount) trimToolbars(view.getChildAt(i))
     }
 
     fun attachCallback(activity: Activity, window: Window) {

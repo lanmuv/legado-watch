@@ -78,9 +78,14 @@ class BackstageWebView(
         return if (watch == null || WatchMode.hasWebView(appCtx)) loadInWebView() else loadInWatchEngine(watch)
     }
 
-    /** 手表系统没有网页组件，交给另外安装的网页内核。[isRule] 脚本用到的 java、source、cache 对象在那边没有 */
+    /** 手表系统没有网页组件，交给另外安装的网页内核 */
     private suspend fun loadInWatchEngine(watch: WatchUi): StrResponse {
-        val script = result?.let { "window.result = ${GSON.toJson(it)};\n${getJs()}" } ?: javaScript
+        val source = tag?.takeIf { isRule }?.let { appDb.bookSourceDao.getBookSource(it) }
+        val prefix = listOfNotNull(
+            result?.let { "window.result = ${GSON.toJson(it)};" },
+            source?.let { getInjectionString },
+        ).joinToString("\n")
+        val script = if (prefix.isEmpty()) javaScript else "$prefix\n${getJs()}"
         val page = WebPage(
             url = url.orEmpty(),
             html = html?.ifEmpty { null },
@@ -90,7 +95,7 @@ class BackstageWebView(
             sourceRegex = sourceRegex?.ifBlank { null },
             overrideRegex = overrideUrlRegex?.ifBlank { null },
         )
-        val response = watch.renderWeb(page, timeout ?: 60000L)
+        val response = watch.renderWeb(page, timeout ?: 60000L, source)
         if (tag != null && response.cookies != null) CookieStore.setCookie(tag, response.cookies)
         return if (response.redirected) redirectedResponse(response.url, response.body) else StrResponse(response.url, response.body)
     }

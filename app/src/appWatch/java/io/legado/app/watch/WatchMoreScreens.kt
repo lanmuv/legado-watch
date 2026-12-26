@@ -18,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
@@ -64,8 +63,6 @@ import io.legado.app.ui.main.explore.compose.staticTitle
 import io.legado.app.ui.main.rss.RssViewModel
 import io.legado.app.ui.replace.ReplaceRuleActivity
 import io.legado.app.ui.replace.edit.ReplaceEditActivity
-import io.legado.app.ui.rss.article.RssSortActivity
-import io.legado.app.ui.rss.favorites.RssFavoritesActivity
 import io.legado.app.ui.rss.read.ReadRssActivity
 import io.legado.app.ui.rss.source.manage.RssSourceActivity
 import io.legado.app.ui.source.recycle.SourceRecycleBinActivity
@@ -336,7 +333,7 @@ internal fun RssScreen() {
             }
         } else {
             vm.launchRssWithHtml(source, {
-                activity.startActivity(Intent(activity, RssSortActivity::class.java).putExtra("sourceUrl", source.sourceUrl))
+                overlays.push { RssSortScreen(source.sourceUrl, source.sourceName) }
             }) { html ->
                 ReadRssActivity.start(activity, true, source.sourceUrl, source.sourceName, startHtml = html)
             }
@@ -365,7 +362,7 @@ internal fun RssScreen() {
                 }) { open(item.source) }
             }
         }
-        item { ItemCard("我的收藏", titleColor = WColors.dim) { activity.open<RssFavoritesActivity>() } }
+        item { ItemCard("我的收藏", titleColor = WColors.dim) { overlays.push { RssStarsScreen() } } }
         item { ItemCard("管理订阅源", titleColor = WColors.dim) { activity.open<RssSourceActivity>() } }
     }
 }
@@ -582,7 +579,7 @@ internal fun BackupScreen() {
 
     Page("备份与同步") {
         if (busy.isNotEmpty()) item { Hint("$busy…", WColors.accent) }
-        if (message.isNotEmpty()) item { Hint(message, if (failed) WColors.error else Color.White) }
+        if (message.isNotEmpty()) item { Hint(message, if (failed) WColors.error else WColors.text) }
         item {
             ItemCard("立即备份", titleColor = WColors.accent) {
                 run("正在备份") {
@@ -669,7 +666,6 @@ internal fun MoreScreen() {
 
         item { SectionTitle("应用") }
         item { ItemCard("其他设置") { activity.openConfig(ConfigTag.OTHER_CONFIG) } }
-        item { ItemCard("主题") { activity.openConfig(ConfigTag.THEME_CONFIG) } }
         item { ItemCard("封面") { activity.openConfig(ConfigTag.COVER_CONFIG) } }
         item { ItemCard("精准管理") { activity.openConfig(ConfigTag.PRECISE_MANAGE) } }
         item { ItemCard("文件管理") { activity.open<FileManageActivity>() } }

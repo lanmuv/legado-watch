@@ -17,6 +17,7 @@ object WatchPrefs {
     private const val SHELF_SORT = "watchShelfSort"
     private const val SHELF_GROUP = "watchShelfGroup"
     private const val RESUME_READING = "watchResumeReading"
+    private const val WEB_IN_BROWSER = "watchWebInBrowser"
 
     /** 0 慢 1 标准 2 快 */
     fun crownSpeed(ctx: Context): Int = ctx.getPrefInt(CROWN_SPEED, 1)
@@ -34,6 +35,10 @@ object WatchPrefs {
     /** 打开应用时直接回到上次读的书 */
     fun resumeReading(ctx: Context): Boolean = ctx.getPrefBoolean(RESUME_READING, false)
     fun setResumeReading(ctx: Context, value: Boolean) = ctx.putPrefBoolean(RESUME_READING, value)
+
+    /** 网页默认直接用腕上浏览器打开，不先问，也不用系统的网页组件。没设置过时，系统的组件太旧才用浏览器 */
+    fun webInBrowser(ctx: Context): Boolean = ctx.getPrefBoolean(WEB_IN_BROWSER, WatchMode.systemWebViewOutdated)
+    fun setWebInBrowser(ctx: Context, value: Boolean) = ctx.putPrefBoolean(WEB_IN_BROWSER, value)
 }
 
 /** 屏幕真实密度；手机版页面的 Context 密度被调低过，不能用 */

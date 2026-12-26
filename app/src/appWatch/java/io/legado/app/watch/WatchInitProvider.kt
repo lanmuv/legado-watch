@@ -45,6 +45,14 @@ class WatchInitProvider : ContentProvider() {
             listOf(PreferKey.readAloudWakeLock, PreferKey.audioPlayWakeLock)
                 .filterNot(sp::contains).forEach { edit.putBoolean(it, true) }
         }
+        if (sp.getInt(KEY_DEFAULTS_VERSION, 0) < 3) {
+            edit.putInt(KEY_DEFAULTS_VERSION, 3)
+            // 手表界面从这一版起跟随主题。没选过主题的，把一直在用的橙色写进去，手机版页面也跟着统一
+            if (!sp.contains(PreferKey.cNAccent) && sp.getString(PreferKey.dNThemeName, null).isNullOrBlank()) {
+                edit.putString(PreferKey.dNThemeName, WATCH_THEME_NAME)
+                edit.putInt(PreferKey.cNAccent, WATCH_ACCENT)
+            }
+        }
         if (sp.getString(PreferKey.defaultBookTreeUri, null).isNullOrBlank()) {
             // 网页传书的保存位置：应用自己的目录，不需要存储权限
             booksDir(ctx)?.let {

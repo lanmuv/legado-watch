@@ -1,0 +1,23 @@
+[
+  {
+    "sourceUrl": "http://10.0.2.2:8099/rss",
+    "sourceName": "订阅测试",
+    "enabled": true,
+    "enableJs": true,
+    "loadWithBaseUrl": true,
+    "articleStyle": 0,
+    "type": 0,
+    "sortUrl": "头条::http://10.0.2.2:8099/feed?s=a&page={{page}}\n科技::http://10.0.2.2:8099/feed?s=b&page={{page}}",
+    "searchUrl": "http://10.0.2.2:8099/feed?s=find&q={{key}}&page={{page}}",
+    "ruleArticles": ".a",
+    "ruleNextPage": "PAGE",
+    "ruleTitle": "a@text",
+    "rulePubDate": "i@text",
+    "ruleImage": "img@src",
+    "ruleLink": "a@href",
+    "ruleDescription": "",
+    "ruleContent": ".body@html",
+    "style": "body{color:#222}h1{color:#c00}",
+    "injectJs": "document.body.insertAdjacentHTML('beforeend','<p>注入脚本已执行 '+(typeof java)+'</p>')"
+  }
+]

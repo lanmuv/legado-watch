@@ -15,7 +15,6 @@ import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -58,7 +57,7 @@ fun Cover(path: String?, origin: String?, width: Dp, modifier: Modifier = Modifi
         modifier
             .size(width, width * 4 / 3)
             .clip(RoundedCornerShape(6.dp))
-            .background(Color(0xFF35302B)),
+            .background(WColors.track),
     ) {
         // 路径变了就换一个 ImageView，避免列表复用时闪出别的封面
         key(path, origin) {

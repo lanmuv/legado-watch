@@ -25,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -153,7 +152,7 @@ fun ShelfScreen() {
         if (recent != null) {
             item(key = "recent") {
                 Card(
-                    color = Color(0xFF3A2A1E),
+                    color = WColors.highlight,
                     onClick = { open(recent.bookUrl) },
                     onLongClick = { menu(recent) },
                 ) { ShelfRow(recent, if (recent.durChapterIndex > 0 || recent.durChapterPos > 0) "继续阅读" else "开始阅读") }

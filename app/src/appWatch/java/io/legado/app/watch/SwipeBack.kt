@@ -3,7 +3,6 @@ package io.legado.app.watch
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.graphics.Color
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyCharacterMap
@@ -16,6 +15,7 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.widget.AbsSeekBar
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.animation.doOnEnd
 import io.legado.app.ui.book.audio.AudioPlayActivity
 import io.legado.app.ui.book.manga.ReadMangaActivity
@@ -207,7 +207,7 @@ private class PageMover(private val activity: Activity) : Mover {
         // 阅读页为了省一次绘制去掉了窗口底色。页面窗口不透明，系统不会替它清空，
         // 移开的地方没人画，每一帧就会留下一条旧画面
         val decor = activity.window.decorView
-        if (decor.background == null) decor.setBackgroundColor(Color.BLACK)
+        if (decor.background == null) decor.setBackgroundColor(WColors.background.toArgb())
     }
 
     override fun moveTo(x: Float) {

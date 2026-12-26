@@ -166,7 +166,7 @@ class ReadWebSearchPanel @JvmOverloads constructor(
         }
         selectedEngineIndex = SearchEngineHelper.defaultEngineIndex(context, engines)
         val searchUrl = engines.getOrNull(selectedEngineIndex)?.buildUrl(normalizedQuery)
-        if (WatchMode.webViewMissing(context, searchUrl) { putExtra("title", normalizedQuery) }) return
+        if (WatchMode.opensPage(context, searchUrl) { putExtra("title", normalizedQuery) }) return
         ensureWebView()
         webView.resumeTimers()
         webView.onResume()

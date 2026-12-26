@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.lifecycleScope
 import io.legado.app.data.appDb
 import io.legado.app.utils.startActivityForBook
@@ -30,7 +29,7 @@ class WatchActivity : AppCompatActivity() {
         if (savedInstanceState == null && WatchPrefs.resumeReading(this)) resumeReading()
         setContent {
             WatchTheme {
-                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                Box(Modifier.fillMaxSize().background(WColors.background)) {
                     OverlayHost(overlays) {
                         SwipeToClose(enabled = overlays.isEmpty, onClose = ::finish) { ShelfScreen() }
                     }

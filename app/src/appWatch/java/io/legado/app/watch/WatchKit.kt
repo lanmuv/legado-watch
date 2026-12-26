@@ -41,6 +41,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -81,33 +82,51 @@ import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.ScalingLazyListState
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
+import io.legado.app.lib.theme.ThemeStateStore
+import io.legado.app.lib.theme.ThemeStore
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import splitties.init.appCtx
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+/** 跟随当前主题的颜色。主题改动后，读过这些颜色的界面会自动重画 */
 object WColors {
-    val accent = Color(0xFFFFB27A)
-    val surface = Color(0xFF1E1B18)
-    val dim = Color(0xFFA39C94)
-    val faint = Color(0xFF6E6862)
-    val error = Color(0xFFF28B82)
+    private val palette by derivedStateOf {
+        ThemeStateStore.version
+        WatchPalette(Color(ThemeStore.backgroundColor(appCtx)), Color(ThemeStore.accentColor(appCtx)))
+    }
+    val dark get() = palette.dark
+    val background get() = palette.background
+    val text get() = palette.text
+    val accent get() = palette.accent
+    val onAccent get() = palette.onAccent
+    val surface get() = palette.surface
+    val highlight get() = palette.highlight
+    val track get() = palette.track
+    val dim get() = palette.dim
+    val faint get() = palette.faint
+    val error get() = palette.error
+    val dangerSurface get() = palette.dangerSurface
 }
 
 @Composable
 fun WatchTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = darkColorScheme(
+        colorScheme = (if (WColors.dark) darkColorScheme() else lightColorScheme()).copy(
             primary = WColors.accent,
-            background = Color.Black,
+            onPrimary = WColors.onAccent,
+            background = WColors.background,
+            onBackground = WColors.text,
             surface = WColors.surface,
+            onSurface = WColors.text,
             error = WColors.error,
         ),
     ) {
         CompositionLocalProvider(
-            LocalContentColor provides Color.White,
-            LocalTextStyle provides TextStyle(color = Color.White, fontSize = 14.sp),
+            LocalContentColor provides WColors.text,
+            LocalTextStyle provides TextStyle(color = WColors.text, fontSize = 14.sp),
             // 阅读页的 Context 密度被调低过，这里统一用屏幕真实密度
             LocalDensity provides Density(systemDensity(), 1f),
             content = content,
@@ -165,7 +184,7 @@ fun OverlayHost(overlays: Overlays, root: @Composable () -> Unit) {
 @Composable
 fun SwipeToClose(
     enabled: Boolean = true,
-    background: Color = Color.Black,
+    background: Color = WColors.background,
     onClose: () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -253,14 +272,15 @@ fun ScrollArc(state: ScalingLazyListState) {
         }
     }
     val (size, start) = position ?: return
+    val color = WColors.text
     Canvas(Modifier.fillMaxSize()) {
         val stroke = 3.dp.toPx()
         val inset = 4.dp.toPx()
         val arcSize = Size(this.size.width - inset * 2, this.size.height - inset * 2)
         val sweep = 36f
         val style = Stroke(stroke, cap = StrokeCap.Round)
-        drawArc(Color(0x33FFFFFF), -sweep / 2, sweep, false, Offset(inset, inset), arcSize, style = style)
-        drawArc(Color(0xCCFFFFFF), -sweep / 2 + sweep * start, sweep * size, false, Offset(inset, inset), arcSize, style = style)
+        drawArc(color.copy(alpha = 0.2f), -sweep / 2, sweep, false, Offset(inset, inset), arcSize, style = style)
+        drawArc(color.copy(alpha = 0.8f), -sweep / 2 + sweep * start, sweep * size, false, Offset(inset, inset), arcSize, style = style)
     }
 }
 
@@ -333,7 +353,7 @@ fun ItemCard(
     icon: ImageVector? = null,
     trailing: String? = null,
     selected: Boolean = false,
-    titleColor: Color = Color.White,
+    titleColor: Color = WColors.text,
     onLongClick: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
@@ -387,7 +407,7 @@ private fun SwitchMark(checked: Boolean) {
         Modifier
             .size(34.dp, 20.dp)
             .clip(CircleShape)
-            .background(if (checked) WColors.accent else Color(0xFF45403B)),
+            .background(if (checked) WColors.accent else WColors.track),
         contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         Box(
@@ -395,7 +415,7 @@ private fun SwitchMark(checked: Boolean) {
                 .padding(2.dp)
                 .size(16.dp)
                 .clip(CircleShape)
-                .background(if (checked) Color.Black else Color(0xFFC9C3BC)),
+                .background(if (checked) WColors.onAccent else WColors.dim),
         )
     }
 }
@@ -428,7 +448,7 @@ fun SplitToggleCard(
         ) {
             Text(
                 title,
-                color = if (checked) Color.White else WColors.dim,
+                color = if (checked) WColors.text else WColors.dim,
                 fontSize = 14.sp,
                 lineHeight = 18.sp,
                 maxLines = 2,
@@ -480,8 +500,8 @@ fun RoundButton(
                 Modifier.size(size * 0.48f),
                 tint = when {
                     !enabled -> WColors.faint
-                    filled -> Color.Black
-                    else -> Color.White
+                    filled -> WColors.onAccent
+                    else -> WColors.text
                 },
             )
         }
@@ -509,8 +529,8 @@ fun ActionButton(text: String, danger: Boolean = false, enabled: Boolean = true,
             .clip(CircleShape)
             .background(
                 when {
-                    !enabled -> Color(0xFF2B2825)
-                    danger -> Color(0xFF5C1E1E)
+                    !enabled -> WColors.surface
+                    danger -> WColors.dangerSurface
                     else -> WColors.accent
                 },
             )
@@ -526,7 +546,7 @@ fun ActionButton(text: String, danger: Boolean = false, enabled: Boolean = true,
             color = when {
                 !enabled -> WColors.faint
                 danger -> WColors.error
-                else -> Color.Black
+                else -> WColors.onAccent
             },
         )
     }
@@ -553,7 +573,7 @@ private fun StepButton(sign: String, desc: String, onClick: () -> Unit) {
         Modifier
             .size(40.dp)
             .clip(CircleShape)
-            .background(Color(0xFF35302B))
+            .background(WColors.track)
             .clickable(onClickLabel = desc, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Text(sign, fontSize = 18.sp) }
@@ -567,7 +587,7 @@ fun Overlays.menu(title: String?, items: List<MenuEntry>) = push { close ->
     Page(title) {
         items.forEach { entry ->
             item {
-                ItemCard(entry.label, titleColor = if (entry.danger) WColors.error else Color.White) {
+                ItemCard(entry.label, titleColor = if (entry.danger) WColors.error else WColors.text) {
                     close()
                     entry.action()
                 }

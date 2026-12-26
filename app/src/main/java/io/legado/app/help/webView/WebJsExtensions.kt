@@ -20,10 +20,10 @@ import java.lang.ref.WeakReference
 import java.util.UUID
 
 @Suppress("unused")
-class WebJsExtensions(
+open class WebJsExtensions(
     source: BaseSource,
     activity: AppCompatActivity?,
-    webView: WebView,
+    webView: WebView?,
     bookType: Int = 0,
     callback: Callback? = null
 ): RssJsExtensions(activity, source, bookType) {
@@ -63,7 +63,7 @@ class WebJsExtensions(
      * JS 接口方法运行在 WebView 的 JavaBridge 线程，必须切回主线程再弹 DialogFragment。
      */
     @JavascriptInterface
-    fun showBrowser(url: String, html: String?, preloadJs: String?, config: String?) {
+    open fun showBrowser(url: String, html: String?, preloadJs: String?, config: String?) {
         val activity = activityRef.get() ?: return
         val source = getSource() ?: return
         activity.lifecycleScope.launch {
@@ -197,12 +197,18 @@ class WebJsExtensions(
             }
         }.onSuccess { data ->
             CacheManager.putMemory(id, data)
-            webViewRef.get()?.evaluateJavascript("window.$JSBridgeResult('$id', true);", null)
+            deliver(id, true)
         }.onError {
             CacheManager.putMemory(id, it.localizedMessage ?: "err")
-            webViewRef.get()?.evaluateJavascript("window.$JSBridgeResult('$id', false);", null)
+            deliver(id, false)
         }
     }
+
+    /** 告诉网页异步调用有结果了，结果已经按 [id] 放进缓存 */
+    protected open fun deliver(id: String, success: Boolean) {
+        webViewRef.get()?.evaluateJavascript("window.$JSBridgeResult('$id', $success);", null)
+    }
+
     @JavascriptInterface
     fun toast(msg: String?) {
         super.toast(msg)

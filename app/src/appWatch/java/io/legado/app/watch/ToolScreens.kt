@@ -42,6 +42,7 @@ import io.legado.app.constant.AppPattern
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
 import io.legado.app.help.source.SourceHelp
+import io.legado.app.lib.theme.ThemeStateStore
 import io.legado.app.model.localBook.LocalBook
 import io.legado.app.service.WebService
 import io.legado.app.ui.association.ImportBookSourceViewModel
@@ -129,7 +130,7 @@ private fun WebServiceScreen() {
                         }
                     }
                 }
-                item { Hint(address, Color.White) }
+                item { Hint(address, WColors.text) }
                 item { Hint("手机或电脑连同一个 Wi-Fi，扫码或输入网址。网页上可以传书、编辑和导入书源。") }
                 item {
                     ItemCard("停止服务", titleColor = WColors.error) { WebService.stop(activity) }
@@ -355,6 +356,11 @@ fun SettingsScreen() {
     val activity = LocalContext.current.findActivity() as Activity
     val overlays = LocalOverlays.current
     var version by remember { mutableIntStateOf(0) }
+    // 可能刚装好或卸载了腕上浏览器
+    LifecycleResumeEffect(Unit) {
+        version++
+        onPauseOrDispose {}
+    }
     Page("设置") {
         item { SectionTitle("找书") }
         item { ItemCard("发现", "按书源的分类和榜单找书", icon = Icons.Rounded.Explore) { overlays.push { ExploreScreen() } } }
@@ -385,6 +391,37 @@ fun SettingsScreen() {
             }
         }
 
+        item { SectionTitle("外观") }
+        item {
+            ThemeStateStore.version
+            ItemCard("主题", "手表界面和手机版页面一起变", trailing = themeName(activity)) { overlays.push { ThemeScreen() } }
+        }
+
+        item { SectionTitle("网页") }
+        item {
+            version
+            val ready = WebEngine.isReady()
+            ToggleCard(
+                "默认用浏览器打开",
+                WatchPrefs.webInBrowser(activity) && ready,
+                if (ready) "网页和书源设置页直接打开，不再先问" else "要先安装腕上浏览器",
+            ) {
+                WatchPrefs.setWebInBrowser(activity, it)
+                version++
+                if (it && !ready) overlays.push { WebEngineScreen() }
+            }
+        }
+        item {
+            version
+            val state = when {
+                WebEngine.isReady() -> "已安装"
+                WatchMode.hasWebView(activity) && WatchMode.systemWebViewOutdated -> "未安装，系统的网页组件太旧，建议装上"
+                WatchMode.hasWebView(activity) -> "未安装，系统自带网页组件，可以不装"
+                else -> "未安装，部分书源和登录要用"
+            }
+            ItemCard("腕上浏览器", state) { overlays.push { WebEngineScreen() } }
+        }
+
         item { SectionTitle("表冠") }
         item {
             version
@@ -406,17 +443,9 @@ fun SettingsScreen() {
         item { SectionTitle("数据与其他") }
         item { ItemCard("离线缓存", "下载章节，没网也能看") { overlays.push { CacheScreen() } } }
         item { ItemCard("备份与同步", "WebDAV 同步进度和书架") { overlays.push { BackupScreen() } } }
-        item { ItemCard("更多功能", "缓存、规则、主题、日志等") { overlays.push { MoreScreen() } } }
+        item { ItemCard("更多功能", "缓存、规则、封面、日志等") { overlays.push { MoreScreen() } } }
         item {
             ItemCard("检查更新", "当前 ${BuildConfig.VERSION_NAME}") { overlays.push { UpdateScreen() } }
-        }
-        item {
-            val state = when {
-                WatchMode.hasWebView(LocalContext.current) -> "系统自带"
-                WebEngine.isReady() -> "已安装"
-                else -> "未安装，部分书源和登录要用"
-            }
-            ItemCard("腕上浏览器", state) { overlays.push { WebEngineScreen() } }
         }
         item { Hint("基于 Legado Max，GPL-3.0 开源\ngithub.com/lanmuv/legado-watch") }
     }
@@ -443,12 +472,14 @@ internal fun WebEngineScreen() {
         installed = WebEngine::installedVersion,
         check = WatchUpdater::checkWebEngine,
         head = { version ->
-            if (WatchMode.hasWebView(activity)) {
-                item { Hint("这块手表的系统自带网页组件，不需要安装", WColors.accent) }
+            if (version == null && WatchMode.hasWebView(activity) && WatchMode.systemWebViewOutdated) {
+                item { Hint("这块手表自带的网页组件太旧，段评等网页可能加载失败。装上腕上浏览器后会自动改用它。", WColors.accent) }
+            } else if (version == null && WatchMode.hasWebView(activity)) {
+                item { Hint("这块手表的系统自带网页组件，可以不装。装上后能在「设置」里改成默认用它打开网页，它也可以单独用来上网。") }
             } else if (version == null) {
                 item { Hint("手表系统没有网页组件。装上腕上浏览器后，需要网页的书源、网页登录、验证和订阅文章就能在手表上用了，它也可以单独用来上网。") }
             } else {
-                item { Hint("已安装，不用网页时不占内存", Color.White) }
+                item { Hint("已安装，不用网页时不占内存", WColors.text) }
             }
         },
         foot = { version ->
@@ -552,9 +583,9 @@ private fun PackageScreen(
         when {
             latest == null && error.isEmpty() -> item { Hint("正在检查…") }
             latest == null -> item { ItemCard("重试", titleColor = WColors.accent) { attempt++ } }
-            current != null && latest.versionCode <= current -> item { Hint("已经是最新版", Color.White) }
+            current != null && latest.versionCode <= current -> item { Hint("已经是最新版", WColors.text) }
             else -> {
-                item { Hint("${if (current == null) "版本" else "新版本"} ${latest.versionName}，${latest.size / 1024 / 1024} MB", Color.White) }
+                item { Hint("${if (current == null) "版本" else "新版本"} ${latest.versionName}，${latest.size / 1024 / 1024} MB", WColors.text) }
                 item {
                     when {
                         percent >= 0 -> ActionButton("下载 $percent%", enabled = false) {}

@@ -88,6 +88,6 @@ class WatchDownloadTest {
     @Test
     fun saveBarCanBeRemovedAgain() {
         val html = "<html><body><p>线路</p></body></html>"
-        assertEquals(html, withoutSaveBar(withSaveBar(html)).replace("\n", ""))
+        assertEquals(html, withoutAdded(withSaveBar(html)).replace("\n", ""))
     }
 }

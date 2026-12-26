@@ -196,7 +196,7 @@ private fun ImeLayout(
                 .fillMaxWidth()
                 .heightIn(min = 44.dp, max = 110.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF1F2328))
+                .background(WColors.surface)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
         )
         Spacer(Modifier.height(10.dp))
@@ -245,7 +245,7 @@ private fun ImeField(
                 background = null
                 setPadding(0, 0, 0, 0)
                 gravity = Gravity.TOP or Gravity.START
-                setTextColor(android.graphics.Color.WHITE)
+                setTextColor(WColors.text.toArgb())
                 setHintTextColor(WColors.faint.toArgb())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 this.hint = hint
@@ -392,7 +392,7 @@ private fun AsciiLayout(
                     .width(fieldW)
                     .height(fieldH)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF1F2328))
+                    .background(WColors.surface)
                     .padding(horizontal = 8.dp, vertical = 4.dp)
                     .verticalScroll(rememberScrollState(Int.MAX_VALUE)),
             ) {
@@ -404,7 +404,7 @@ private fun AsciiLayout(
                     },
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
-                    color = if (text.isEmpty()) WColors.faint else Color.White,
+                    color = if (text.isEmpty()) WColors.faint else WColors.text,
                 )
             }
         }
@@ -441,17 +441,17 @@ private fun KeyCell(k: K, modifier: Modifier, accent: Color) {
             .background(
                 when {
                     primary -> accent
-                    k.dark -> Color(0xFF2E333A)
-                    else -> Color(0xFF1F2328)
+                    k.dark -> WColors.track
+                    else -> WColors.surface
                 },
             )
             .combinedClickable(onClick = k.tap, onLongClick = k.long),
         contentAlignment = Alignment.Center,
     ) {
         if (k.icon != null) {
-            Icon(k.icon, k.label, Modifier.size(14.dp), tint = if (primary) Color.Black else Color.White)
+            Icon(k.icon, k.label, Modifier.size(14.dp), tint = if (primary) WColors.onAccent else WColors.text)
         } else {
-            Text(k.label, fontSize = if (k.label.length > 1) 10.sp else 13.sp, color = if (primary) Color.Black else Color.White, maxLines = 1)
+            Text(k.label, fontSize = if (k.label.length > 1) 10.sp else 13.sp, color = if (primary) WColors.onAccent else WColors.text, maxLines = 1)
         }
     }
 }

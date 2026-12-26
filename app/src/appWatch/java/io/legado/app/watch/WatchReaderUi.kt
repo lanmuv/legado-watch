@@ -39,6 +39,7 @@ import androidx.lifecycle.lifecycleScope
 import io.legado.app.constant.EventBus
 import io.legado.app.constant.PageAnim
 import io.legado.app.data.appDb
+import io.legado.app.data.entities.BaseSource
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.isLocalTxt
 import io.legado.app.help.config.AppConfig
@@ -52,7 +53,9 @@ import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.putPrefBoolean
 import io.legado.app.utils.toastOnUi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -97,7 +100,7 @@ object WatchReaderUi : WatchUi {
 
     override fun openWebPage(context: Context, url: String, config: Intent.() -> Unit): Boolean {
         // 有网页组件时普通网址照常打开；书源的设置页在圆屏上难点，先让用户选
-        if (WatchMode.hasWebView(context) && !url.startsWith("data:", true)) return false
+        if (WatchMode.hasWebView(context) && !url.startsWith("data:", true) && !prefersBrowser(context)) return false
         // 网页内容直接放在参数里，太大时系统会拒绝
         runCatching {
             context.startActivity(
@@ -107,7 +110,37 @@ object WatchReaderUi : WatchUi {
         return true
     }
 
-    override suspend fun renderWeb(page: WebPage, timeout: Long): WebResult = WebEngine.render(page, timeout)
+    override fun openDialogPage(
+        context: Context,
+        sourceKey: String,
+        bookType: Int,
+        url: String,
+        html: String?,
+        preloadJs: String?,
+        title: String?,
+    ) {
+        openWebPage(context, "data:") {
+            putExtra("dialog", true)
+            putExtra("sourceOrigin", sourceKey)
+            putExtra("bookType", bookType)
+            putExtra("url", url)
+            putExtra("html", html)
+            putExtra("preloadJs", preloadJs)
+            putExtra("title", title)
+        }
+    }
+
+    override fun prefersBrowser(context: Context) = WatchPrefs.webInBrowser(context) && WebEngine.isReady()
+
+    override suspend fun renderWeb(page: WebPage, timeout: Long, source: BaseSource?): WebResult {
+        if (source == null || page.html == null) return WebEngine.render(page, timeout)
+        val bridge = withContext(Dispatchers.IO) { WebBridge(source, null).open() }
+        try {
+            return WebEngine.render(page.copy(html = bridge.rule(page.html)), timeout)
+        } finally {
+            bridge.stop()
+        }
+    }
 
     override fun serveWeb(session: IHTTPSession): Response? = WatchPages.serve(session)
 

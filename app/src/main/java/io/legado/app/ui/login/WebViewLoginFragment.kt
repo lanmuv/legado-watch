@@ -56,7 +56,7 @@ class WebViewLoginFragment : BaseFragment(R.layout.fragment_web_view_login) {
         val loginUrl = viewModel.source?.let { source ->
             source.loginUrl?.let { NetworkUtils.getAbsoluteURL(source.getKey(), it) }
         }
-        val missing = WatchMode.webViewMissing(requireContext(), loginUrl) {
+        val missing = WatchMode.opensPage(requireContext(), loginUrl) {
             putExtra("title", viewModel.source?.getTag())
             putExtra("loginKey", viewModel.source?.getKey())
             putExtra("headers", HashMap(viewModel.headerMap))

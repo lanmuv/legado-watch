@@ -22,7 +22,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,7 +72,7 @@ fun SearchScreen() {
 
     Page("搜索") {
         item {
-            ItemCard(key.ifEmpty { "书名或作者" }, icon = Icons.Rounded.Search, titleColor = if (key.isEmpty()) WColors.dim else Color.White) {
+            ItemCard(key.ifEmpty { "书名或作者" }, icon = Icons.Rounded.Search, titleColor = if (key.isEmpty()) WColors.dim else WColors.text) {
                 overlays.input(TextRequest("搜索", key, hint = "书名或作者", onDone = ::search))
             }
         }
@@ -364,7 +363,7 @@ fun ChapterList(chapters: List<BookChapter>, current: Int, onPick: (Int) -> Unit
             if (chapter.isVolume) {
                 SectionTitle(chapter.title)
             } else {
-                ItemCard(chapter.title, selected = chapter.index == current, titleColor = if (chapter.index == current) WColors.accent else Color.White) {
+                ItemCard(chapter.title, selected = chapter.index == current, titleColor = if (chapter.index == current) WColors.accent else WColors.text) {
                     onPick(chapter.index)
                 }
             }

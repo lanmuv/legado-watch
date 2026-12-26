@@ -2,7 +2,6 @@ package io.legado.app.watch
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.util.TypedValue
@@ -46,7 +45,7 @@ internal object WatchLogin {
         root.setOnClickListener(null)
         root.isClickable = false
         root.setPadding(0, 0, 0, 0)
-        root.setBackgroundColor(Color.BLACK)
+        root.setBackgroundColor(WColors.background.toArgb())
         card.background = null
         card.layoutParams = card.layoutParams.apply { height = MATCH_PARENT }
         toolbar.visibility = View.GONE
@@ -73,7 +72,7 @@ internal object WatchLogin {
         )
         column.addView(flexbox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         column.addView(
-            pill(activity, "确认登录", WColors.accent.toArgb(), Color.BLACK) { button ->
+            pill(activity, "确认登录", WColors.accent.toArgb(), WColors.onAccent.toArgb()) { button ->
                 // 书源脚本可能要联网几秒，结果由登录页用提示告知
                 button.text = "正在登录…"
                 button.isEnabled = false
@@ -85,10 +84,10 @@ internal object WatchLogin {
             },
             row(gap * 2),
         )
-        val dark = WColors.surface.toArgb()
-        column.addView(pill(activity, "查看登录信息", dark, Color.WHITE) { menuAction(R.id.menu_show_login_header) }, row(gap * 2))
-        column.addView(pill(activity, "清除登录信息", dark, WColors.error.toArgb()) { menuAction(R.id.menu_del_login_header) }, row(gap))
-        column.addView(pill(activity, "日志", dark, Color.WHITE) { menuAction(R.id.menu_log) }, row(gap))
+        val plain = WColors.surface.toArgb()
+        column.addView(pill(activity, "查看登录信息", plain, WColors.text.toArgb()) { menuAction(R.id.menu_show_login_header) }, row(gap * 2))
+        column.addView(pill(activity, "清除登录信息", plain, WColors.error.toArgb()) { menuAction(R.id.menu_del_login_header) }, row(gap))
+        column.addView(pill(activity, "日志", plain, WColors.text.toArgb()) { menuAction(R.id.menu_log) }, row(gap))
 
         // 登录项会被脚本反复重建，跟着处理每个新加进来的输入框
         flexbox.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
@@ -150,7 +149,7 @@ internal object WatchLogin {
 
     internal fun label(activity: Activity, text: String, dp: Float) = TextView(activity).apply {
         this.text = text
-        setTextColor(Color.WHITE)
+        setTextColor(WColors.text.toArgb())
         setTextSize(TypedValue.COMPLEX_UNIT_PX, dp * systemDensity())
         gravity = Gravity.CENTER
         maxLines = 2

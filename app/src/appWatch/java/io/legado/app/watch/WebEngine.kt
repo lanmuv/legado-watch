@@ -20,7 +20,6 @@ import io.legado.app.exception.NoStackTraceException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import splitties.init.appCtx
@@ -51,7 +50,10 @@ internal object WebEngine {
     private var link: Link? = null
     private var nextId = 0
 
-    /** 内核一次只处理一个网页：手表内存放不下几个。排队的时间不算进各自的超时 */
+    /**
+     * 内核在后台一次只处理一个网页：手表内存放不下几个。排队的时间不算进各自的超时。
+     * 显示给用户看的网页只在打开时排队：它可能要很久才关，期间网页自己还会要求后台打开别的网页
+     */
     private val turn = Mutex()
 
     private val receiver = Messenger(
@@ -87,6 +89,8 @@ internal object WebEngine {
     }
 
     private val release = Runnable {
+        // 还有网页开着，等它关掉后再重新计时
+        if (waiting.isNotEmpty()) return@Runnable
         link?.let {
             link = null
             runCatching { appCtx.unbindService(it) }
@@ -106,7 +110,7 @@ internal object WebEngine {
     }
 
     /** 后台打开网页，返回脚本的结果 */
-    suspend fun render(page: WebPage, timeout: Long): WebResult = submit(RENDER, page) { id, _ ->
+    suspend fun render(page: WebPage, timeout: Long): WebResult = submit(RENDER, page) { id, _, _ ->
         // 内核刚启动时手表上要好几秒，不算在书源给的时间里
         val answer = withTimeoutOrNull(timeout + if (warm) 0 else 20_000) { waiting.getValue(id).await() }
         warm = true
@@ -114,10 +118,13 @@ internal object WebEngine {
     } ?: throw NoStackTraceException("网页没有打开")
 
     /** 在手表上显示网页。用户点「完成」返回结果，直接退出返回 null */
-    suspend fun browse(context: Context, page: WebPage): WebResult? = submit(OPEN, page) { id, ready ->
+    suspend fun browse(context: Context, page: WebPage): WebResult? = submit(OPEN, page) { id, ready, letOthers ->
         val answer = withTimeoutOrNull(20_000) { ready.await() } ?: throw NoStackTraceException("网页内核启动超时")
+        val result = waiting.getValue(id)
         open(context, answer)
-        waiting.getValue(id).await()
+        withTimeoutOrNull(OPENING) { result.join() }
+        letOthers()
+        result.await()
     }
 
     /** 显示网页的页面不对外开放，只能用内核给的 PendingIntent 打开 */
@@ -140,11 +147,17 @@ internal object WebEngine {
     private suspend fun submit(
         what: Int,
         page: WebPage,
-        wait: suspend (id: Int, ready: CompletableDeferred<Bundle>) -> Bundle,
+        wait: suspend (id: Int, ready: CompletableDeferred<Bundle>, letOthers: () -> Unit) -> Bundle,
     ): WebResult? {
         if (!isReady()) throw NoStackTraceException("这个网页要用到网页内核，请到「设置 → 腕上浏览器」里下载安装")
         val request = withContext(Dispatchers.IO) { bundle(page) }
-        val answer = turn.withLock {
+        turn.lock()
+        var held = true
+        fun letOthers() {
+            if (held) turn.unlock()
+            held = false
+        }
+        val answer = try {
             withContext(Dispatchers.Main) {
                 val remote = connect()
                 val id = ++nextId
@@ -154,7 +167,7 @@ internal object WebEngine {
                 try {
                     request.putInt(ID, id)
                     remote.send(Message.obtain(null, what).apply { data = request; replyTo = receiver })
-                    wait(id, ready)
+                    wait(id, ready, ::letOthers)
                 } finally {
                     waiting.remove(-id)
                     if (waiting.remove(id) != null) {
@@ -165,6 +178,8 @@ internal object WebEngine {
                     main.postDelayed(release, IDLE)
                 }
             }
+        } finally {
+            letOthers()
         }
         return withContext(Dispatchers.IO) { parse(answer) }
     }
@@ -222,6 +237,9 @@ internal object WebEngine {
 
     /** 这么久没有网页要打开就断开，内核随后自己退出，把内存还给系统 */
     private const val IDLE = 20_000L
+
+    /** 显示的网页从打开到开始加载最多要多久，这之前后台打开别的网页会互相干扰 */
+    private const val OPENING = 4_000L
 
     private const val RENDER = 1
     private const val OPEN = 2

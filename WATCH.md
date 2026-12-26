@@ -16,8 +16,11 @@
 - `WatchLogin.kt`：书源登录的圆屏布局。
 - `WebEngine.kt`：很多手表系统没有 WebView，网页交给另外安装的「腕上浏览器」（单独的项目，内置 Firefox 的内核 GeckoView，包名 `com.wristweb`），应用内「设置 → 腕上浏览器」按处理器架构下载。这里绑定它的服务：后台渲染（`BackstageWebView` 在没有 WebView 时走这里）、显示网页、带回源码和 Cookie。
   两边的消息约定分别写在 `WebEngine.kt` 和浏览器项目的 `Protocol.kt`，要一起改；配不上旧包时调高 `MIN_VERSION`。浏览器会核对调用方的包名和签名，自己编译的版本用不了它。
-  不支持书源在网页脚本里调用 `java`、`source`、`cache` 对象（`webJs` 规则的扩展接口）。
+  显示给用户的网页开着时，后台渲染和第二个网页照样能提交（段评网页自己就会要求这么做），所以排队的锁只在打开那几秒占着。
+- `WebBridge.kt`：段评、书源设置这类网页要用 `java`、`source`、`cache` 对象，浏览器在另一个应用里，给不了。这里在 127.0.0.1 开一个带随机路径的临时服务，网页里放同名对象，每次调用转成一次请求，由同一个 `WebJsExtensions` 执行；能调用的方法和 WebView 一样，只有标了 `@JavascriptInterface` 的。只给书源自己做的网页用，网站的网页不给。
 - `WatchBrowser.kt`、`WatchPages.kt`：书源用 `startBrowserAwait` 打开的设置网页转到手机上操作。手表显示二维码，网页由应用自带的网页服务发出，手机点「保存到手表」后把改过的源代码传回，书源得到的内容与本机浏览器一致。普通网址直接给手机打开。
+- `ThemeScreen.kt`：主题。手表界面的颜色都从 `WColors` 取，由 Legado 主题的背景色和强调色推算（`WatchPalette`，保证文字对比度），不要再写死颜色。
+- `RssScreens.kt`：订阅源的分类、文章列表和收藏。
 - `WatchNotice.kt`：书源的长提示改成可滚动的页面。
 - `ShelfTools.kt`、`CacheScreen.kt`、`AloudScreens.kt`：书架排序和分组、离线缓存、朗读控制和引擎选择。
 
@@ -25,17 +28,62 @@ Rhino 的 `Context` 和 `ScriptRuntime` 静态初始化互相依赖，两个线�
 
 安装包下载用 `WatchUpdater.fetchAll`，支持断点续传；公共的 `okHttpClient` 限定整个请求 60 秒，不能拿来下大文件。
 
-手表系统可能没有 WebView。新增打开网页的入口时，先用 `WatchMode.webViewMissing(context, url)` 判断，否则会闪退；给了网址就改由 `WatchBrowserActivity` 用网页内核或二维码打开。
+手表系统可能没有 WebView，有的声明了却没装，有的版本太旧。新增打开网页的入口时先问 `WatchMode.opensPage(context, url)`，返回 true 就是已经改由 `WatchBrowserActivity` 用浏览器或二维码打开（没有 WebView，或者用户选了「默认用浏览器打开」）；只是内嵌一小块网页的地方用 `webViewMissing(context)` 判断，否则会闪退。
+
+手机版页面的顶栏图标超过一个时，`WatchMode.trimToolbar` 把多出来的收进「⋮」。列表项里名字被按钮挤没的，在 `app/src/appWatch/res/layout/` 放一份同名布局覆盖，控件编号必须和原布局一致。
 
 ## 构建
 
 下面的脚本依赖作者自己的构建服务器（`~/bsh` 是登录服务器执行命令的包装）。在自己的电脑上，配好签名参数后直接运行 `./gradlew :app:assembleAppWatchRelease` 即可。
 
 ```sh
+scripts/watch-lock.sh take                                # 先拿锁，用完 free
 scripts/watch-remote.sh                                   # 正式包
-scripts/watch-remote.sh :app:testAppWatchReleaseUnitTest --tests '*RoundPageGeometryTest'
+scripts/watch-remote.sh compile                           # 只编译
+scripts/watch-remote.sh :app:assembleAppWatchRelease -PwatchFast   # 不混淆，看界面用，不能发布
+scripts/watch-remote.sh :app:testAppWatchReleaseUnitTest --tests 'io.legado.app.watch.*'
 scripts/watch-emulator.sh start                           # 圆屏模拟器，用完 stop
-scripts/watch-release.sh "更新说明"                       # 发布到对象存储，应用内「检查更新」读取
 ```
 
-版本号在 `watch.properties`。签名密钥只在构建服务器 `/root/legado-watch-signing`，丢失后无法覆盖安装升级，请自行备份。
+服务器只有 3.7 GB 内存，几个项目共用：Gradle 和模拟器不能同时开，也不能同时跑两个 Gradle，所以都要先拿锁。
+
+版本号在 `watch.properties`，每次发布两个数都要加。签名密钥只在构建服务器 `/root/legado-watch-signing`，丢失后无法覆盖安装升级，请自行备份。
+
+## 测试
+
+单元测试在 `app/src/testAppWatch/`。界面在模拟器里测：
+
+```sh
+scripts/watch-ui.sh setup                                 # 启动测试网站，装包，导入测试源
+scripts/watch-ui.sh tap 设置 s 2 shot a texts             # 点、等、截图、列出文字；全部动作见脚本开头
+```
+
+`scripts/watch-test/` 是测试网站和三个测试源：
+
+- **内核测试**：搜索后读第一章，正文会列出每项结果：取正文、执行脚本、换内容、没有网址、嗅探、跳转、302、禁止脚本的网页、指定 UA。登录页用来测 Cookie 保存和带回。
+- **段评测试**：登录页里有「段评」「坏域名」「空网址」「设置页」四个按钮，正文里还有一个段评气泡。段评页会依次调用 `java`、`source`、`cache` 的方法并列出结果。
+- **订阅测试**：分类、翻页、搜索、文章正文。
+
+发布前要用混淆过的正式包重测段评：`WebBridge` 靠反射和注解找方法，混淆规则不对时只有正式包会出错。改了 `WebEngine`、`WebBridge` 或 `WatchBrowser`，要用线上版本的腕上浏览器测，不能只测它还没发布的新版。
+
+## 发布
+
+1. 提高 `watch.properties` 里的版本号，更新本文的「现状」和「版本记录」。
+2. 构建正式包，在模拟器里过一遍上面的测试。
+3. 提交并推送 `watch` 分支。仓库是公开的，提交要用 GitHub 的匿名邮箱，不能带服务器地址和密钥。
+4. `scripts/watch-release.sh "更新说明"` 发布到对象存储，应用内「检查更新」从那里读取。脚本会先核对包名、版本号、签名和是否混淆。
+5. 在 GitHub 建 `v版本号` 的 Release，标签打在 `watch` 分支的提交上，附件名 `wrist-reader-版本号.apk`，必须和对象存储上的是同一个文件。先建草稿，传完再公开。
+6. 从公网把两处都下载一遍，核对 SHA-256；停模拟器，放锁。
+
+## 现状
+
+- 线上：腕上阅读 0.1.6；腕上浏览器见 [watch-web](https://github.com/lanmuv/watch-web)。
+- 都只在 466×466 的 Android 11 模拟器上测过，真实手表还没有验证，尤其是腕上浏览器的 arm 版、打开网页的速度，以及弹窗侧滑重影（0.1.4 改过，模拟器上没有重现过原来的弹窗重影）。
+- 还是手机版样式的页面都列在「设置 → 更多功能」，能用但不精致。其中「手机版主界面」的底栏是半透明的，会和书架内容叠在一起。
+- 从手机恢复备份后，手表会用上手机的主题，可以在「设置 → 主题」改回「腕上橙」。
+
+## 版本记录
+
+- **0.1.6**：段评和用到 `java`、`source`、`cache` 的书源网页能在腕上浏览器里打开；主题；「默认用浏览器打开」开关，去掉重复的「在手表上打开」；订阅的文章列表和收藏；书源管理、缓存导出等列表能看清名字。
+- **0.1.5**：网页内核独立成腕上浏览器，与腕上AI 共用。
+- **0.1.4**：弹窗侧滑重影、回到后台后退回书架、正文卡在「加载数据中」；可下载的网页内核；换源、书内搜索、听书等界面。

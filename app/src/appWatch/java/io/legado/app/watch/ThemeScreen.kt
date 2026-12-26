@@ -1,0 +1,220 @@
+package io.legado.app.watch
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.graphics.toColorInt
+import io.legado.app.constant.PreferKey
+import io.legado.app.help.config.AppConfig
+import io.legado.app.help.config.ThemeConfig
+import io.legado.app.lib.theme.ThemeStateStore
+import io.legado.app.lib.theme.ThemeStore
+import io.legado.app.ui.config.ConfigActivity
+import io.legado.app.ui.config.ConfigTag
+import io.legado.app.utils.putPrefInt
+import kotlin.math.max
+import kotlin.math.min
+
+/** 手表界面用到的全部颜色，由主题的背景色和强调色推算 */
+internal class WatchPalette(val background: Color, themeAccent: Color) {
+    val dark = background.luminance() < 0.35f
+    val text = if (dark) Color.White else Color(0xFF1B1A19)
+
+    /** 卡片、按钮：背景向文字色靠一点，再带一点强调色 */
+    val surface = mix(mix(background, text, if (dark) 0.10f else 0.06f), themeAccent, 0.03f)
+
+    /** 正在读的书这类要突出的卡片 */
+    val highlight = mix(surface, themeAccent, if (dark) 0.16f else 0.20f)
+
+    /** 进度条底、加减按钮、封面底、功能键 */
+    val track = mix(background, text, if (dark) 0.21f else 0.15f)
+
+    /** 有的主题强调色和背景太接近，直接拿来写字看不清，向文字色靠到够清楚为止 */
+    val accent = readable(themeAccent.compositeOver(background), surface, text, 4f)
+
+    /** 放在强调色上面的文字和图标 */
+    val onAccent = if (contrast(accent, Color.Black) >= contrast(accent, Color.White)) Color.Black else Color.White
+    val dim = readable(mix(background, text, 0.62f), surface, text, 4.5f)
+    val faint = mix(background, text, 0.45f)
+    val error = readable(if (dark) Color(0xFFF28B82) else Color(0xFFB3261E), surface, text, 4.5f)
+    val dangerSurface = mix(background, error, if (dark) 0.32f else 0.16f)
+}
+
+private fun mix(from: Color, to: Color, part: Float) = Color(
+    red = from.red + (to.red - from.red) * part,
+    green = from.green + (to.green - from.green) * part,
+    blue = from.blue + (to.blue - from.blue) * part,
+)
+
+internal fun contrast(a: Color, b: Color): Float {
+    val first = a.luminance() + 0.05f
+    val second = b.luminance() + 0.05f
+    return max(first, second) / min(first, second)
+}
+
+private fun readable(color: Color, on: Color, text: Color, ratio: Float): Color {
+    var part = 0f
+    while (part < 1f) {
+        val current = mix(color, text, part)
+        if (contrast(current, on) >= ratio) return current
+        part += 0.1f
+    }
+    return text
+}
+
+/** 手表自带的主题：黑底省电，橙色强调 */
+internal const val WATCH_THEME_NAME = "腕上橙"
+internal const val WATCH_ACCENT = 0xFFFFB27A.toInt()
+
+private val WATCH_THEME = ThemeConfig.Config(
+    themeName = WATCH_THEME_NAME,
+    isNightTheme = true,
+    primaryColor = "#ff000000",
+    accentColor = "#ffffb27a",
+    backgroundColor = "#ff000000",
+    bottomBackground = "#ff000000",
+    transparentNavBar = false,
+    backgroundImgPath = null,
+    backgroundImgBlur = 0,
+)
+
+private val ACCENTS = listOf(
+    "橙" to WATCH_ACCENT,
+    "黄" to 0xFFF2CC60.toInt(),
+    "绿" to 0xFF7FD99A.toInt(),
+    "青" to 0xFF6FD6D2.toInt(),
+    "蓝" to 0xFF8AB8FF.toInt(),
+    "紫" to 0xFFC3A6FF.toInt(),
+    "粉" to 0xFFFF9EC0.toInt(),
+    "白" to 0xFFE6E1DC.toInt(),
+)
+
+internal fun themeName(context: Context): String =
+    ThemeConfig.getDurConfig(context).themeName.ifBlank { if (AppConfig.isNightTheme) "深色" else "浅色" }
+
+/** 选主题。手表界面和手机版页面用的是同一套主题，在这里换，两边一起变 */
+@Composable
+internal fun ThemeScreen() {
+    val activity = LocalContext.current.findActivity() as Activity
+    // 换完主题后重新读一次，更新选中的那一项
+    val version = ThemeStateStore.version
+    val current = remember(version) { ThemeConfig.getDurConfig(activity) }
+    val accent = remember(version) { ThemeStore.accentColor(activity) }
+    val themes = remember(version) {
+        (listOf(WATCH_THEME) + ThemeConfig.configList.filter { it.themeName != WATCH_THEME_NAME })
+            .partition { it.isNightTheme }
+    }
+    Page("主题") {
+        item { SectionTitle("强调色") }
+        item {
+            Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+                ACCENTS.chunked(4).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { (name, color) ->
+                            AccentDot(name, Color(color), selected = color == accent) {
+                                activity.putPrefInt(if (AppConfig.isNightTheme) PreferKey.cNAccent else PreferKey.cAccent, color)
+                                ThemeConfig.applyDayNight(activity)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        listOf("深色，省电" to themes.first, "浅色，阳光下更清楚" to themes.second).forEach { (title, list) ->
+            item { SectionTitle(title) }
+            list.forEach { theme ->
+                item {
+                    ThemeCard(theme, current.themeName == theme.themeName && current.isNightTheme == theme.isNightTheme) {
+                        ThemeConfig.applyConfig(activity, theme)
+                    }
+                }
+            }
+        }
+        item {
+            ItemCard("更多主题设置", "手机版页面，可以跟随系统、导入主题", titleColor = WColors.dim) {
+                activity.startActivity(Intent(activity, ConfigActivity::class.java).putExtra("configTag", ConfigTag.THEME_CONFIG))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccentDot(name: String, color: Color, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(36.dp)
+            .then(if (selected) Modifier.border(2.dp, WColors.text, CircleShape) else Modifier)
+            .padding(4.dp)
+            .clip(CircleShape)
+            .background(color)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = if (selected) "强调色$name，已选" else "强调色$name" },
+    )
+}
+
+@Composable
+private fun ThemeCard(theme: ThemeConfig.Config, selected: Boolean, onClick: () -> Unit) {
+    val palette = remember(theme) {
+        runCatching { WatchPalette(opaque(theme.backgroundColor), opaque(theme.accentColor)) }.getOrNull()
+    } ?: return
+    // 卡片直接用这个主题的颜色画，选之前就能看到效果
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 46.dp)
+            .border(
+                if (selected) 2.dp else 1.dp,
+                if (selected) WColors.accent else WColors.track,
+                RoundedCornerShape(20.dp),
+            )
+            .clip(RoundedCornerShape(20.dp))
+            .background(palette.background)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            theme.themeName,
+            Modifier.weight(1f),
+            color = palette.text,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (selected) Text("使用中", Modifier.padding(horizontal = 6.dp), color = palette.accent, fontSize = 11.sp, maxLines = 1)
+        Box(Modifier.size(16.dp).clip(CircleShape).background(palette.accent))
+    }
+}
+
+private fun opaque(color: String) = Color(color.toColorInt()).copy(alpha = 1f)

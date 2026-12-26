@@ -29,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -198,7 +197,7 @@ private fun SeekBar(position: Int, duration: Int, onSeek: (Int) -> Unit) {
                 .pointerInput(duration) { detectTapGestures { onSeek((it.x / size.width * duration).toInt()) } },
             contentAlignment = Alignment.CenterStart,
         ) {
-            Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(Color(0xFF35302B))) {
+            Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(WColors.track)) {
                 val part = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
                 Box(Modifier.fillMaxWidth(part).fillMaxHeight().clip(CircleShape).background(WColors.accent))
             }

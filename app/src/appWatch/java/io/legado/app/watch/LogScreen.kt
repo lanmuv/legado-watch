@@ -37,7 +37,7 @@ internal fun LogScreen() {
         }
         if (logs.isEmpty()) item { Hint("没有日志") }
         items(logs) { (at, message, error) ->
-            ItemCard(message.take(80), time.format(Date(at)), titleColor = if (error != null) WColors.error else androidx.compose.ui.graphics.Color.White) {
+            ItemCard(message.take(80), time.format(Date(at)), titleColor = if (error != null) WColors.error else WColors.text) {
                 overlays.push { LogDetail(message, error) }
             }
         }

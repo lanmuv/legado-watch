@@ -33,7 +33,7 @@ L=/tmp/legado-watch-gradle.log
 echo "=== $* $(date +%T)" >> $L
 sh ./gradlew --console=plain --max-workers=2 \
   "-Dorg.gradle.jvmargs=-Xmx$heap -XX:MaxMetaspaceSize=700m -XX:+UseParallelGC -XX:GCTimeLimit=70 -XX:GCHeapFreeLimit=8 -XX:+ExitOnOutOfMemoryError -Dfile.encoding=UTF-8" \
-  "-Pkotlin.daemon.jvmargs=-Xmx2700m -XX:MaxMetaspaceSize=500m -XX:+UseSerialGC" \
+  "-Pkotlin.daemon.jvmargs=-Xmx2950m -XX:MaxMetaspaceSize=500m -XX:+UseSerialGC" \
   -Pkotlin.compiler.execution.strategy=$strategy -Pkotlin.daemon.useFallbackStrategy=false "$@" >> $L 2>&1
 rc=$?
 sh ./gradlew --stop >/dev/null 2>&1

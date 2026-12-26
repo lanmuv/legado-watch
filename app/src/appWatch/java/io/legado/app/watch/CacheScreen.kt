@@ -11,7 +11,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -163,7 +162,7 @@ internal fun CacheScreen() {
                         item.book.name,
                         if (item.pending > 0) "剩 ${item.pending} 章，已存 ${item.cached}" else "已存 ${item.cached} / ${item.total} 章",
                         trailing = if (item.pending > 0) "缓存中" else sizeText(item.bytes).takeIf { item.cached > 0 },
-                        titleColor = Color.White,
+                        titleColor = WColors.text,
                     ) { menu(item) }
                 }
                 if (books.any { it.bytes > 0 }) {

@@ -118,7 +118,7 @@ fun <T> SegmentedTabRow(
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 12.dp),
+                                .padding(horizontal = if (tabs.size > 3) 2.dp else 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
@@ -130,6 +130,7 @@ fun <T> SegmentedTabRow(
                                 text = labelText(tab),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
                                 color = if (isActive) onActiveColor else onInactiveColor
                             )
                         }
