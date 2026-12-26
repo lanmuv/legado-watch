@@ -70,6 +70,9 @@ internal class WatchPalette(val background: Color, themeAccent: Color) {
     /** 放在强调色上面的文字和图标 */
     val onAccent = if (contrast(accent, Color.Black) >= contrast(accent, Color.White)) Color.Black else Color.White
     val dim = readable(mix(background, text, 0.62f), 4.5f)
+    /** 写在 [highlight] 上的小字。它的底色更深，[accent] 和 [dim] 放上去不够清楚 */
+    val accentOnHighlight = readable(accent, 4.5f, highlight)
+    val dimOnHighlight = readable(dim, 4.5f, highlight)
     val faint = mix(background, text, 0.45f)
     val error = readable(if (dark) Color(0xFFF28B82) else Color(0xFFB3261E), 4.5f)
     val dangerSurface = mix(background, error, if (dark) 0.32f else 0.16f)
@@ -79,9 +82,9 @@ internal class WatchPalette(val background: Color, themeAccent: Color) {
         return steps { mix(color, far, it) }.firstOrNull { contrast(text, it) >= ratio } ?: far
     }
 
-    /** 向文字色靠，直到在背景和卡片上都够清楚 */
-    private fun readable(color: Color, ratio: Float): Color =
-        steps { mix(color, text, it) }.firstOrNull { contrast(it, surface) >= ratio && contrast(it, background) >= ratio } ?: text
+    /** 向文字色靠，直到在这几种底色上都够清楚 */
+    private fun readable(color: Color, ratio: Float, vararg on: Color = arrayOf(surface, background)): Color =
+        steps { mix(color, text, it) }.firstOrNull { mixed -> on.all { contrast(mixed, it) >= ratio } } ?: text
 }
 
 private const val TEXT_CONTRAST = 7f

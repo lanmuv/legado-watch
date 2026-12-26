@@ -48,6 +48,9 @@ interface WatchUi {
     /** 书源要求打开网页。返回 true 表示已处理，[config] 填写与 WebViewActivity 相同的参数 */
     fun openWebPage(context: Context, url: String, config: Intent.() -> Unit): Boolean
 
+    /** 图片验证码，[config] 填写与 VerificationCodeActivity 相同的参数 */
+    fun openCaptcha(context: Context, config: Intent.() -> Unit)
+
     /** 书源脚本的网页弹窗：[html] 代替 [url] 的内容，[preloadJs] 在网页自己的脚本之前执行 */
     fun openDialogPage(
         context: Context,

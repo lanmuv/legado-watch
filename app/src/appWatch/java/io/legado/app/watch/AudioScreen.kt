@@ -1,5 +1,8 @@
 package io.legado.app.watch
 
+import io.legado.app.ui.book.audio.AudioPlayViewModel
+import androidx.lifecycle.ViewModelProvider
+import android.content.Intent
 import android.content.Context
 import android.media.AudioManager
 import androidx.compose.foundation.background
@@ -144,7 +147,12 @@ internal fun AudioScreen(activity: AudioPlayActivity) {
                 RoundButton(Icons.AutoMirrored.Rounded.List, "目录", size = 42.dp, label = "目录") {
                     val book = state.book ?: return@RoundButton
                     overlays.push { closeToc ->
-                        TocScreen(book.bookUrl, state.index) {
+                        TocScreen(book.bookUrl, state.index, onReload = {
+                            // 没有目录时重新进一次就会去取
+                            ViewModelProvider(activity)[AudioPlayViewModel::class.java].initData(
+                                Intent().putExtra("bookUrl", book.bookUrl).putExtra("inBookshelf", AudioPlay.inBookshelf),
+                            ) {}
+                        }) {
                             closeToc()
                             AudioPlay.skipTo(it)
                         }

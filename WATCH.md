@@ -21,7 +21,9 @@
 - `WatchBrowser.kt`、`WatchPages.kt`：书源用 `startBrowserAwait` 打开的设置网页。`WatchPageServer` 是只提供这一个网页的小服务，路径随机，点「保存到手表」后把改过的源代码传回，书源得到的内容与本机浏览器一致。在手表上打开时只监听 127.0.0.1，不用联网；点了「用手机操作」才在局域网地址上另开一个并显示二维码，保存、离开或十分钟没人用就关。它和「网页传书」无关，不要接回 `WebService`，那边能读写整个书架和书源。
 - 书源等网页结果时，每次验证有一个编号（`SourceVerificationHelp.EXTRA_REQUEST`），只有带着这个编号的网页能答复。30 秒没打开或者 15 分钟没结果就报错，放开后面的验证。
 - `WebCookies.kt`：腕上浏览器自己也存着登录状态。书源清 Cookie 时先记下域名，下次打开网页让浏览器一起清，确认清掉才划掉；网页开着时清过的，它带回来的 Cookie 不要。
-- `ThemeScreen.kt`：主题。手表界面的颜色都从 `WColors` 取，由 Legado 主题的背景色和强调色推算（`WatchPalette`，保证文字对比度），不要再写死颜色。
+- `WatchCaptcha.kt`：图片验证码。和网页验证一样带着编号，页面关掉就答复书源。
+- `WatchInput.kt`：文字输入（系统输入法和内置英文键盘）和跳章用的数字键盘 `Overlays.number`。
+- `ThemeScreen.kt`：主题。手表界面的颜色都从 `WColors` 取，写在 `highlight` 底色上的小字用 `accentOnHighlight`、`dimOnHighlight`；由 Legado 主题的背景色和强调色推算（`WatchPalette`，保证文字对比度），不要再写死颜色。
 - `RssScreens.kt`：订阅源的分类、文章列表和收藏。
 - `WatchNotice.kt`：书源的长提示改成可滚动的页面。
 - `ShelfTools.kt`、`CacheScreen.kt`、`AloudScreens.kt`：书架排序和分组、离线缓存、朗读控制和引擎选择。
@@ -36,22 +38,24 @@ Rhino 的 `Context` 和 `ScriptRuntime` 静态初始化互相依赖，两个线�
 
 ## 构建
 
-下面的脚本依赖作者自己的构建服务器（`~/bsh` 是登录服务器执行命令的包装）。在自己的电脑上，配好签名参数后直接运行 `./gradlew :app:assembleAppWatchRelease` 即可。
+推送到 `watch` 或 `watch-*` 分支，GitHub Actions（`.github/workflows/watch.yml`）会同时跑单元测试和打混淆过的正式包，约十分钟，不占自己的机器。结果用 `gh run list -R lanmuv/legado-watch` 看。GitHub 上打的包没有签名，装不了：密钥只在作者的服务器上，由脚本取回来签：
 
 ```sh
-scripts/watch-lock.sh take                                # 先拿锁，用完 free
-scripts/watch-remote.sh                                   # 正式包
-scripts/watch-remote.sh compile                           # 只编译
-scripts/watch-remote.sh :app:assembleAppWatchRelease -PwatchFast   # 不混淆，看界面用，不能发布
-scripts/watch-remote.sh :app:testAppWatchReleaseUnitTest --tests 'io.legado.app.watch.*'
-scripts/watch-emulator.sh start                           # 圆屏模拟器，用完 stop
+scripts/watch-sign.sh                                     # 当前提交构建成功后执行，签好的包在服务器 /root/legado-watch-out/
 ```
+
+在自己的电脑上，配好签名参数后运行 `./gradlew :app:assembleAppWatchRelease`；不签名加 `-Punsigned`，只看界面加 `-PwatchFast`（不混淆，不能发布）。
 
 手表版和手机渠道不能写在同一条 Gradle 命令里，会直接报错：测试类型、lint 和拆包是整个模块的设置，混在一起会改掉手机包。`assembleRelease` 这类不带渠道名的任务只构建手机渠道；`-PwatchFast` 只对手表任务起作用。
 
-服务器只有 3.7 GB 内存，几个项目共用：Gradle 和模拟器不能同时开，也不能同时跑两个 Gradle，所以都要先拿锁。
+模拟器仍然在作者的服务器上开（`~/bsh` 是登录服务器执行命令的包装）。它内存小，几个项目共用，要先拿锁：
 
-版本号在 `watch.properties`，每次发布两个数都要加。签名密钥只在构建服务器 `/root/legado-watch-signing`，丢失后无法覆盖安装升级，请自行备份。
+```sh
+scripts/watch-lock.sh take                                # 先拿锁，用完 free
+scripts/watch-emulator.sh start                           # 圆屏模拟器，用完 stop
+```
+
+版本号在 `watch.properties`，每次发布两个数都要加。签名密钥只在服务器 `/root/legado-watch-signing`，丢失后无法覆盖安装升级，请自行备份。
 
 ## 测试
 
@@ -76,9 +80,9 @@ scripts/watch-ui.sh tap 设置 s 2 shot a texts             # 点、等、截图
 ## 发布
 
 1. 提高 `watch.properties` 里的版本号，更新本文的「现状」和「版本记录」。
-2. 构建正式包，在模拟器里过一遍上面的测试。
-3. 提交并推送 `watch` 分支。仓库是公开的，提交要用 GitHub 的匿名邮箱，不能带服务器地址和密钥。
-4. `scripts/watch-release.sh "更新说明"` 发布到对象存储，应用内「检查更新」从那里读取。脚本会先核对包名、版本号、签名和是否混淆。
+2. 推到 `watch-` 开头的分支，等 GitHub 构建成功，用 `scripts/watch-sign.sh` 签名，在模拟器里过一遍上面的测试。
+3. 合并并推送 `watch` 分支，对这个提交重新签名。仓库是公开的，提交要用 GitHub 的匿名邮箱，不能带服务器地址和密钥。
+4. `scripts/watch-release.sh "更新说明"` 发布到对象存储，应用内「检查更新」从那里读取。脚本会先核对包名、版本号、签名和大小。
 5. 在 GitHub 建 `v版本号` 的 Release，标签打在 `watch` 分支的提交上，附件名 `wrist-reader-版本号.apk`，必须和对象存储上的是同一个文件。先建草稿，传完再公开。
 6. 从公网把两处都下载一遍，核对 SHA-256；停模拟器，放锁。
 
@@ -91,6 +95,13 @@ scripts/watch-ui.sh tap 设置 s 2 shot a texts             # 点、等、截图
 
 ## 版本记录
 
+- **0.1.8**：
+  - 目录没取到时能重试，不再闪退；目录页停在当前章就能跳转，跳章用数字键盘，阅读菜单长按「目录」直接输入章号。
+  - 搜索分清「没有这本书」和「书源没连上」，能看原因、重新搜。
+  - 旧版腕上浏览器清不掉登录时不再当作已经清掉。
+  - 只备份到云端时不再报失败；恢复用单独的目录，不会动到上次的备份；两个应用的安装包分开存，互不删除。
+  - 书架按表盘宽度排按钮，网页传书开着时能看见；设置重新排序，界面文字可以大一号；浅色主题下高亮卡片的小字看得清。
+  - 验证码、发现页的网页内容有了手表界面；登录按实际结果显示进度；手机操作到时间会停，能重新连接。
 - **0.1.7**：恢复备份固定为合并；备份分别报告打包、本地和云端的结果；书源设置网页不再打开局域网管理服务，离线也能用；验证网页打不开时不再一直卡着；安卓 9 上能打开系统键盘；密码默认遮住，不改首尾空格；缓存章数、订阅搜索、已下载安装包的校验；清掉的登录不会再从浏览器回来（要浏览器 1.2）；中灰背景主题的对比度。
 - **0.1.6**：段评和用到 `java`、`source`、`cache` 的书源网页能在腕上浏览器里打开；主题；「默认用浏览器打开」开关，去掉重复的「在手表上打开」；订阅的文章列表和收藏；书源管理、缓存导出等列表能看清名字。
 - **0.1.5**：网页内核独立成腕上浏览器，与腕上AI 共用。

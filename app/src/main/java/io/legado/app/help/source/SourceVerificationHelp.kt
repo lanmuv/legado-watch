@@ -74,18 +74,20 @@ object SourceVerificationHelp {
         clearResult(source.getKey())
         val open = {
             if (!useBrowser) {
-                appCtx.startActivity<VerificationCodeActivity> {
+                val config: Intent.() -> Unit = {
                     putExtra("imageUrl", url)
                     putExtra("sourceOrigin", source.getKey())
                     putExtra("sourceName", source.getTag())
                     putExtra("sourceType", source.getSourceType())
                     IntentData.put(getVerificationResultKey(source), Thread.currentThread())
+                    if (WatchMode.enabled) putExtra(EXTRA_REQUEST, watchRequest)
                 }
+                WatchMode.ui?.openCaptcha(appCtx, config) ?: appCtx.startActivity<VerificationCodeActivity>(config)
             } else {
                 startBrowser(source, url, title, true, refetchAfterSuccess, html)
             }
         }
-        if (WatchMode.enabled) return watchVerificationResult(source.getKey(), reportsOpening = useBrowser, open)
+        if (WatchMode.enabled) return watchVerificationResult(source.getKey(), open)
         open()
 
         var waitUserInput = false
@@ -103,10 +105,9 @@ object SourceVerificationHelp {
     }
 
     /** 与上面相同，但是打不开、太久没有结果时会报错并放开锁，不影响后面的验证 */
-    private fun watchVerificationResult(key: String, reportsOpening: Boolean, open: () -> Unit): Pair<String, String> {
+    private fun watchVerificationResult(key: String, open: () -> Unit): Pair<String, String> {
         val start = System.nanoTime()
-        // 图片验证码的页面不会报告自己打开了
-        watchOpened = !reportsOpening
+        watchOpened = false
         watchRequest = UUID.randomUUID().toString()
         try {
             open()

@@ -1,5 +1,12 @@
 package io.legado.app.watch
 
+import io.legado.app.utils.showDialogFragment
+import io.legado.app.ui.widget.dialog.PhotoDialog
+import io.legado.app.ui.main.explore.compose.exploreUseWebPage
+import io.legado.app.ui.main.explore.compose.HTML_KIND_USE_WEB
+import io.legado.app.ui.main.explore.compose.ExploreHtmlContent
+import androidx.compose.runtime.produceState
+import java.io.File
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -192,12 +199,34 @@ internal fun ExploreKindsScreen(sourceUrl: String, sourceName: String) {
                                 overlays.input(TextRequest(name, text) { change(kind, it.trim()) })
                             }
                         }
-                        else -> Hint("这一项是网页内容，要到「更多功能 → 手机版主界面」的发现页里看")
+                        else -> HtmlKind(kind, sourceUrl, sourceName, controller)
                     }
                 }
             }
         }
         if (!state.loading) item { ItemCard("刷新分类", titleColor = WColors.dim) { controller.requestRefresh(sourceUrl) } }
+    }
+}
+
+/** 书源自己排版的内容。没有系统的网页组件时，网页交给腕上浏览器，书源的对象照样能用 */
+@Composable
+private fun HtmlKind(kind: ExploreKind, sourceUrl: String, sourceName: String, controller: ExploreKindsController) {
+    val activity = LocalContext.current.findActivity() as AppCompatActivity
+    val scope = rememberCoroutineScope()
+    val content by produceState<String?>(null, sourceUrl, kind) { value = controller.resolveHtmlContent(kind, sourceUrl).orEmpty().trim() }
+    val payload = content ?: return Hint("加载中…")
+    if (payload.startsWith(HTML_KIND_USE_WEB) && !WatchMode.hasWebView(activity)) {
+        ItemCard("打开网页内容", "这一块是书源做的网页，用腕上浏览器看", titleColor = WColors.accent) {
+            scope.launch {
+                val source = controller.source(sourceUrl) ?: return@launch
+                val html = withContext(IO) { exploreUseWebPage(payload, source, controller.infoMap(sourceUrl)) }
+                WatchReaderUi.openDialogPage(activity, sourceUrl, 0, sourceUrl, html, null, sourceName)
+            }
+        }
+    } else {
+        ExploreHtmlContent(kind = kind, sourceUrl = sourceUrl, controller = controller) { url, from ->
+            activity.showDialogFragment(PhotoDialog(url, from))
+        }
     }
 }
 
@@ -590,7 +619,7 @@ internal fun BackupScreen() {
                     connect()
                     val result = Backup.backupLocked(activity, AppConfig.backupPath)
                     backupProblem(result)?.let { throw NoStackTraceException(it) }
-                    "备份完成，云端已经有这份备份"
+                    backupSummary(result)
                 }
             }
         }
@@ -604,8 +633,15 @@ internal fun BackupScreen() {
                         overlays.pick("选择备份", names.map { it to it.removePrefix("backup").removeSuffix(".zip").trim('-') }, null) { name ->
                             overlays.confirm("恢复这份备份？手表上已有的数据会保留，只做合并。", "恢复") {
                                 run("正在恢复") {
-                                    AppWebDav.downloadAndUnzipBackup(name)
-                                    Restore.restoreSelected(activity, Backup.backupPath, RESTORE_FILES, RestorePolicy.Merge, rethrow = true)
+                                    // 单独用一个文件夹：自动备份随时可能开始，它会清掉公用的那个
+                                    val dir = File(activity.cacheDir, "watch_restore_${System.nanoTime()}").apply { mkdirs() }
+                                    try {
+                                        val files = File(dir, "files").path
+                                        AppWebDav.downloadAndUnzipBackup(name, File(dir, "backup.zip").path, files)
+                                        Restore.restoreSelected(activity, files, RESTORE_FILES, RestorePolicy.Merge, rethrow = true)
+                                    } finally {
+                                        dir.deleteRecursively()
+                                    }
                                     "恢复完成"
                                 }
                             }
@@ -640,8 +676,16 @@ internal fun BackupScreen() {
     }
 }
 
-/** 备份没有全部成功时的说明，全部成功返回 null */
+/** 云端已经有了，或者这次不用上传时的说明 */
+internal fun backupSummary(result: BackupResult) = when {
+    result.uploaded != true -> "备份完成，存在手表上"
+    result.savedLocally -> "备份完成，云端已经有这份备份"
+    else -> "已备份到云端，手表上没有存"
+}
+
+/** 需要再备份一次时的说明，不需要返回 null。本地和云端可能是分开打包的，只要云端有了就不用重来 */
 internal fun backupProblem(result: BackupResult): String? = when {
+    result.uploaded == true -> null
     !result.packed && result.savedLocally -> "云端备份打包失败，没有上传。手表上存了一份，云端还是旧的。请检查剩余空间后再点一次「立即备份」"
     !result.packed -> "打包失败，这次没有备份成功。请检查手表的剩余空间后再点一次「立即备份」"
     result.uploaded != false -> null
@@ -691,7 +735,7 @@ internal fun MoreScreen() {
     }
 }
 
-private inline fun <reified T : Activity> Activity.open() = startActivity(Intent(this, T::class.java))
+internal inline fun <reified T : Activity> Activity.open() = startActivity(Intent(this, T::class.java))
 
 private fun Activity.openConfig(tag: String) =
     startActivity(Intent(this, ConfigActivity::class.java).putExtra("configTag", tag))

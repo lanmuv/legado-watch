@@ -50,6 +50,13 @@
             android:exported="false"
             android:theme="@style/WatchTheme" />
 
+        <!-- 书源的图片验证码 -->
+        <activity
+            android:name=".watch.WatchCaptchaActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboard|keyboardHidden|density|fontScale|locale"
+            android:exported="false"
+            android:theme="@style/WatchTheme" />
+
         <!-- 系统字体自带表情，不用再加载一份表情字体拖慢启动 -->
         <provider
             android:name="androidx.startup.InitializationProvider"

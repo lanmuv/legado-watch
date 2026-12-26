@@ -355,7 +355,89 @@ private fun ImeField(
 }
 
 /** 一行按键：label 为显示文字，weight 为相对宽度 */
-private class K(val label: String, val weight: Float = 1f, val icon: ImageVector? = null, val dark: Boolean = false, val on: Boolean = false, val long: (() -> Unit)? = null, val tap: () -> Unit)
+private class K(
+    val label: String,
+    val weight: Float = 1f,
+    val icon: ImageVector? = null,
+    val dark: Boolean = false,
+    val on: Boolean = false,
+    val big: Boolean = false,
+    val long: (() -> Unit)? = null,
+    val tap: () -> Unit,
+)
+
+/** 直径 [d] 的圆屏上，离顶部 [y] 处能用的行宽 */
+private fun chordAt(d: Dp, y: Dp): Dp {
+    val r = d.value / 2
+    val dy = y.value - r
+    return (sqrt((r * r - dy * dy).coerceAtLeast(0f)) * 2 * 0.9f).dp
+}
+
+/** 从 [top] 开始、高 [height] 的一行按键，宽度取上下两边里窄的那个，整行都在圆内 */
+@Composable
+private fun KeyRow(d: Dp, top: Dp, height: Dp, keys: List<K>) {
+    val w = minOf(chordAt(d, top), chordAt(d, top + height))
+    Row(Modifier.fillMaxWidth().padding(top = top).height(height), horizontalArrangement = Arrangement.Center) {
+        Row(Modifier.width(w).fillMaxHeight().padding(vertical = 1.5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            keys.forEach { k -> KeyCell(k, Modifier.weight(k.weight), accent = WColors.accent) }
+        }
+    }
+}
+
+/**
+ * 输入 1 到 [max] 的序号。手表上不用再点开系统输入法，也不会按到字母。
+ * [shortcuts] 是数字键上面的快捷项，点了就关闭。
+ */
+fun Overlays.number(title: String, max: Int, unit: String, shortcuts: List<MenuEntry> = emptyList(), onDone: (Int) -> Unit) = push { close ->
+    NumberScreen(title, max, unit, shortcuts, onDone, close)
+}
+
+/** 输入的序号；没填、不是数字或者超出范围是 null */
+internal fun numberIn(text: String, max: Int): Int? = text.toIntOrNull()?.takeIf { it in 1..max }
+
+@Composable
+private fun NumberScreen(title: String, max: Int, unit: String, shortcuts: List<MenuEntry>, onDone: (Int) -> Unit, close: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val number = numberIn(text, max)
+    val wrong = text.isNotEmpty() && number == null
+    fun digits(range: String) = range.map { c ->
+        K(c.toString(), big = true) { if (text.length < 7) text = (text + c).trimStart('0') }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val d = minOf(maxWidth, maxHeight)
+        Column(Modifier.fillMaxWidth().padding(top = d * 0.07f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(title, fontSize = 12.sp, lineHeight = 15.sp, color = WColors.accent, maxLines = 1)
+            Text(
+                text.ifEmpty { "–" } + " $unit",
+                fontSize = 20.sp,
+                lineHeight = 25.sp,
+                color = if (wrong) WColors.error else WColors.text,
+                maxLines = 1,
+            )
+            Text(if (wrong) "只有 1 – $max" else "1 – $max", fontSize = 11.sp, lineHeight = 14.sp, color = if (wrong) WColors.error else WColors.dim, maxLines = 1)
+        }
+        val row = d * 0.145f
+        if (shortcuts.isNotEmpty()) {
+            KeyRow(d, d * 0.31f, d * 0.115f, shortcuts.map { K(it.label, dark = true) { close(); it.action() } })
+        }
+        KeyRow(d, d * 0.435f, row, digits("12345"))
+        KeyRow(d, d * 0.58f, row, digits("67890"))
+        KeyRow(
+            d, d * 0.725f, row,
+            listOf(
+                K("取消", icon = Icons.Rounded.Close, dark = true, tap = close),
+                K("⌫", icon = Icons.AutoMirrored.Rounded.Backspace, dark = true, long = { text = "" }) { text = text.dropLast(1) },
+                K("确定", 1.3f, icon = Icons.Rounded.Check) {
+                    // 超出范围时留在这里改，不悄悄跳到别的地方
+                    if (number != null) {
+                        close()
+                        onDone(number)
+                    }
+                },
+            ),
+        )
+    }
+}
 
 /**
  * 内置英文键盘（全屏）。圆屏每一行可用宽度不同：按该行中心离圆心的距离算出弦长，
@@ -418,15 +500,8 @@ private fun AsciiLayout(
         val fieldH = d * 0.15f
         val rowsTop = d * 0.28f
         val rowH = d * 0.103f
-        /** y 处（离顶部）的可用行宽 */
-        fun chordAt(y: Dp): Dp {
-            val dy = (y - r).value
-            val half = sqrt((r.value * r.value - dy * dy).coerceAtLeast(0f))
-            return (half * 2 * 0.9f).dp
-        }
-
         // 输入框
-        val fieldW = chordAt(fieldTop)
+        val fieldW = chordAt(d, fieldTop)
         Column(
             Modifier
                 .fillMaxWidth()
@@ -470,7 +545,7 @@ private fun AsciiLayout(
             val top = rowsTop + rowH * i
             // 取该行离圆心更远的那条边计算弦长，保证整行都在圆内
             val edge = if (top + rowH / 2 > r) top + rowH else top
-            val w = chordAt(edge)
+            val w = chordAt(d, edge)
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -507,7 +582,7 @@ private fun KeyCell(k: K, modifier: Modifier, accent: Color) {
         if (k.icon != null) {
             Icon(k.icon, k.label, Modifier.size(14.dp), tint = if (primary) WColors.onAccent else WColors.text)
         } else {
-            Text(k.label, fontSize = if (k.label.length > 1) 10.sp else 13.sp, color = if (primary) WColors.onAccent else WColors.text, maxLines = 1)
+            Text(k.label, fontSize = if (k.big) 18.sp else if (k.label.length > 1) 10.sp else 13.sp, color = if (primary) WColors.onAccent else WColors.text, maxLines = 1)
         }
     }
 }

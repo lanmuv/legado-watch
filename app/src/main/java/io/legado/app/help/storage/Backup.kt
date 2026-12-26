@@ -90,7 +90,7 @@ data class BookCacheIndex(
 /**
  * 一次备份各步的结果。
  *
- * @param packed 打包成功
+ * @param packed 打包成功。本地与云端分开打包时，要两次都成功
  * @param savedLocally 本机备份目录里有了这份备份
  * @param uploaded 云端有了这份备份；null 表示这次不用上传
  * @param uploadError 上传失败的原因

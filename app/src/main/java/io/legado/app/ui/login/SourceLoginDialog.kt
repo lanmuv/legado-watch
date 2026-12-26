@@ -78,6 +78,9 @@ class SourceLoginDialog :
     private var hasChange = false
     private var loginUrl: String? = null
 
+    /** 手表的登录页要显示进度：开始时 true，结束时 false 和出错原因。在主线程调用 */
+    var onLogging: ((running: Boolean, error: String?) -> Unit)? = null
+
     // 登录界面 v2（loginUi(state)/loginAction(...)）状态
     private var isV2 = false
     private var stateJson = "{}"
@@ -926,6 +929,8 @@ class SourceLoginDialog :
     }
 
     private fun login(source: BaseSource) {
+        onLogging?.invoke(true, null)
+        var error: String? = null
         lifecycleScope.launch(IO) {
             val loginData = getLoginData(rowUis)
             if (loginData.isEmpty()) {
@@ -954,8 +959,12 @@ class SourceLoginDialog :
                     AppLog.put("登录出错\n${e.localizedMessage}", e)
                     context?.toastOnUi("登录出错\n${e.localizedMessage}")
                     e.printOnDebug()
+                    error = e.localizedMessage ?: "没有说明原因"
                 }
             }
+        }.invokeOnCompletion { cause ->
+            // 页面关掉时不用再更新按钮
+            if (cause == null) activity?.runOnUiThread { onLogging?.invoke(false, error) }
         }
     }
 

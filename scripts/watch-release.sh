@@ -1,6 +1,6 @@
 #!/bin/sh
 # 开发机上执行：把构建服务器上的正式包和 latest.json 发布到对象存储（rclone 凭据只在服务器上）。
-# 用法：scripts/watch-release.sh "更新说明"    先用 scripts/watch-remote.sh 构建
+# 用法：scripts/watch-release.sh "更新说明"    先用 scripts/watch-sign.sh 签名
 set -e
 cd "$(dirname "$0")/.."
 VC=$(grep '^versionCode=' watch.properties | cut -d= -f2)
@@ -9,8 +9,8 @@ VN=$(grep '^versionName=' watch.properties | cut -d= -f2)
 printf '%s' "${1:-}" | ~/bsh "VC='$VC' VN='$VN' sh -c '$(cat <<'X'
 set -e
 cat > /tmp/legado-watch-notes.txt
-APK=/root/legado-watch-build/app/build/outputs/apk/appWatch/release/legado_手表版_${VN}_appWatch_universal.apk
-[ -f "$APK" ] || { echo "找不到 $VN 的安装包，先构建"; exit 1; }
+APK=/root/legado-watch-out/wrist-reader-$VN.apk
+[ -f "$APK" ] || { echo "找不到 $VN 的安装包，先签名"; exit 1; }
 # 发布前核对安装包：包名、版本号、签名、是否混淆过的正式包
 BT=$(ls -d /opt/android-sdk/build-tools/* | sort -V | tail -1)
 B=$("$BT/aapt2" dump badging "$APK" | head -1)

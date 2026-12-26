@@ -71,19 +71,25 @@ internal object WatchLogin {
             },
         )
         column.addView(flexbox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        val submit = pill(activity, "确认登录", WColors.accent.toArgb(), WColors.onAccent.toArgb()) { menuAction(R.id.menu_ok) }
+        val reason = label(activity, "", 12f).apply {
+            setTextColor(WColors.error.toArgb())
+            maxLines = 6
+            visibility = View.GONE
+        }
+        // 书源的登录脚本可能要联网很久，按实际的开始和结束显示
+        fragment.onLogging = { running, error ->
+            submit.isEnabled = !running
+            submit.alpha = if (running) 0.6f else 1f
+            submit.text = if (running) "正在登录…" else if (error != null) "重试登录" else "确认登录"
+            reason.text = error?.let { "没有登录成功：$it" }.orEmpty()
+            reason.visibility = if (error == null) View.GONE else View.VISIBLE
+        }
         column.addView(
-            pill(activity, "确认登录", WColors.accent.toArgb(), WColors.onAccent.toArgb()) { button ->
-                // 书源脚本可能要联网几秒，结果由登录页用提示告知
-                button.text = "正在登录…"
-                button.isEnabled = false
-                button.postDelayed({
-                    button.text = "确认登录"
-                    button.isEnabled = true
-                }, 3000)
-                menuAction(R.id.menu_ok)
-            },
+            submit,
             row(gap * 2),
         )
+        column.addView(reason, row(gap))
         val plain = WColors.surface.toArgb()
         column.addView(pill(activity, "查看登录信息", plain, WColors.text.toArgb()) { menuAction(R.id.menu_show_login_header) }, row(gap * 2))
         column.addView(pill(activity, "清除登录信息", plain, WColors.error.toArgb()) { menuAction(R.id.menu_del_login_header) }, row(gap))

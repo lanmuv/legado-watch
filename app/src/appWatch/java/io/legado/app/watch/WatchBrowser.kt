@@ -8,7 +8,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
-import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -118,7 +117,6 @@ class WatchBrowserActivity : AppCompatActivity() {
             return
         }
         heading = intent.getStringExtra("title")?.ifBlank { null } ?: if (isDialog) "书源网页" else "打开网页"
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
             WatchTheme {
                 Box(Modifier.fillMaxSize().background(WColors.background)) {
@@ -386,7 +384,11 @@ class WatchBrowserActivity : AppCompatActivity() {
         Page(heading) {
             val current = target
             if (error.isNotEmpty()) item { Hint(error, WColors.error) }
-            if (opening) item { Hint("正在打开…", WColors.accent) }
+            // 刚打开、正在忙的时候不熄屏；停在这一页没有事做时照常熄屏
+            if (opening || current == null) item {
+                KeepScreenOn()
+                if (opening) Hint("正在打开…", WColors.accent)
+            }
             if (current != null && current.error == null && (byBrowser || !hasSystem)) {
                 if (!engineReady) {
                     item {
@@ -483,10 +485,17 @@ class WatchBrowserActivity : AppCompatActivity() {
         // 手机要从局域网连过来，用户要求时才开，离开这一页或者太久没人用就关
         var sharing by remember { mutableStateOf(false) }
         var address by remember { mutableStateOf("") }
+        // 连上了 Wi-Fi，但是服务没有开起来的原因
+        var problem by remember { mutableStateOf("") }
+        var expired by remember { mutableStateOf(false) }
         // 手机上用不了 java 等对象，给它的是另一份
         if (sharing) LaunchedEffect(Unit) {
             var server: WatchPageServer? = null
             var host = ""
+            // 从点了「用手机操作」算起，一直没连上 Wi-Fi 也会到时间
+            var idleSince = System.nanoTime()
+            expired = false
+            problem = ""
             try {
                 while (true) {
                     val current = withContext(IO) { NetworkUtils.getLocalIPAddress().firstOrNull()?.hostAddress.orEmpty() }
@@ -497,14 +506,19 @@ class WatchBrowserActivity : AppCompatActivity() {
                         if (current.isNotEmpty()) withContext(IO) {
                             runCatching {
                                 server = WatchPageServer(withSaveBar(target.html.orEmpty()), current) { onSaved(it, "已收到手机上的设置") }.open()
-                            }
+                            }.onSuccess {
+                                problem = ""
+                            }.onFailure { problem = it.localizedMessage ?: "没有说明原因" }
+                        } else {
+                            problem = ""
                         }
+                        if (server != null) idleSince = System.nanoTime()
                         // 没开成就当作没连上，下一轮再试
                         if (server == null) host = ""
                         address = server?.url.orEmpty()
                     }
-                    if (System.nanoTime() - (server?.lastUsed ?: System.nanoTime()) > SHARE_LIMIT) {
-                        toastOnUi("太久没有操作，已经关掉手机的连接")
+                    if (System.nanoTime() - maxOf(idleSince, server?.lastUsed ?: idleSince) > SHARE_LIMIT) {
+                        expired = true
                         break
                     }
                     delay(if (server == null) 1_000 else 5_000)
@@ -528,13 +542,18 @@ class WatchBrowserActivity : AppCompatActivity() {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (byBrowser) ItemCard(if (opening) "正在打开…" else "在手表上打开", titleColor = WColors.accent) { openLocal() }
             when {
-                !sharing -> ItemCard("用手机操作", "手机和手表连同一个 Wi-Fi，扫码打开") { share() }
+                !sharing -> {
+                    if (expired) Hint("十分钟没有操作，已经关掉手机的连接")
+                    ItemCard(if (expired) "重新连接手机" else "用手机操作", "手机和手表连同一个 Wi-Fi，扫码打开") { share() }
+                }
+                address.isEmpty() && problem.isNotEmpty() -> Hint("手机用的网页没有开起来，正在重试：$problem", WColors.error)
                 address.isEmpty() -> Hint("手表没有连上 Wi-Fi，手机打不开设置页。连上后会自动继续。", WColors.error)
                 else -> {
                     QrCode(address)
                     Hint("手机连同一个 Wi-Fi 后扫码，改好再点网页底部的「保存到手表」")
                 }
             }
+            if (sharing) ItemCard("停止连接", titleColor = WColors.dim) { sharing = false }
         }
     }
 }
@@ -572,6 +591,8 @@ internal fun QrCode(text: String) {
         value = withContext(IO) { QRCodeUtils.createQRCode(text, 400)?.asImageBitmap() }
     }
     val current = image ?: return Hint(text)
+    // 手机要对着扫，扫的时候不能熄屏
+    KeepScreenOn()
     Box(Modifier.background(Color.White, RoundedCornerShape(10.dp)).padding(4.dp)) {
         Image(current, "网页二维码", Modifier.size(116.dp))
     }

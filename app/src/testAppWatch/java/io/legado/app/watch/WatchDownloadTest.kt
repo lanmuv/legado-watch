@@ -1,5 +1,6 @@
 package io.legado.app.watch
 
+import kotlin.io.path.createTempDirectory
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertArrayEquals
@@ -98,6 +99,29 @@ class WatchDownloadTest {
         part.writeBytes(data.copyOf().also { it[0]++ })
         assertFalse(WatchUpdater.matches(part, release(sha)))
         assertThrows(Exception::class.java) { WatchUpdater.checkRelease(release("")) }
+    }
+
+    /** 先把浏览器下到一半，再更新阅读，浏览器还能接着下 */
+    @Test
+    fun appsKeepTheirOwnDownloads() {
+        val cache = createTempDirectory("watch").toFile()
+        try {
+            val release = WatchUpdater.Release("", 1, "1", "a.apk", "ab".repeat(32), 10, "")
+            val parts = listOf("reader", "browser").map { name ->
+                val folder = WatchUpdater.folder(cache, name).apply { mkdirs() }
+                WatchUpdater.part(folder, release).apply { writeText(name) }
+            }
+            val old = File(parts[0].parentFile, "old.apk").apply { writeText("旧版本") }
+            val before = File(cache, "updates/a.part").apply { writeText("0.1.7 留下的") }
+            WatchUpdater.clear(cache, "reader", keep = parts[0])
+            assertEquals(listOf("reader", "browser"), parts.map { it.readText() })
+            assertFalse(old.exists() || before.exists())
+            WatchUpdater.clear(cache, "reader")
+            assertFalse(parts[0].exists())
+            assertEquals("browser", parts[1].readText())
+        } finally {
+            cache.deleteRecursively()
+        }
     }
 
     @Test

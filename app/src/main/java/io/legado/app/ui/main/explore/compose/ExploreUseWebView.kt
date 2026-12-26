@@ -415,6 +415,14 @@ private fun buildExploreUseWebPageInjection(pageKey: String, initialPage: Int): 
     """.trimIndent()
 }
 
+/** 手表没有系统的网页组件时，把整块内容做成一个网页交给腕上浏览器。[payload] 带着 `<useweb>` 标记 */
+internal fun exploreUseWebPage(payload: String, source: BookSource, infoMap: InfoMap): String {
+    val html = payload.removePrefix(HTML_KIND_USE_WEB).substringBeforeLast('<')
+    val page = infoMap["page"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+    val pageJs = buildExploreUseWebPageInjection(buildExploreUseWebStateKey(source, html, infoMap), page)
+    return wrapExploreUseWebHtml(html, source, pageJs)
+}
+
 /**
  * 包装 useweb 的 HTML：透明背景 + 注入脚本。
  *

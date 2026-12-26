@@ -1,11 +1,11 @@
 package io.legado.app.watch
 
+import io.legado.app.ui.book.storage.StorageManageActivity
+import io.legado.app.ui.download.DownloadManageActivity
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import java.io.File
 import android.app.Activity
-import android.view.WindowManager
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -143,10 +143,7 @@ internal fun CacheScreen() {
 
     val running = list?.any { it.pending > 0 } == true
     // 熄屏后手表会断 Wi-Fi，缓存就停了
-    DisposableEffect(running) {
-        if (running) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        onDispose { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-    }
+    KeepScreenOn(running)
 
     fun clear(books: List<CachedBook>) = scope.launch {
         withContext(IO) {
@@ -209,6 +206,8 @@ internal fun CacheScreen() {
                         titleColor = WColors.text,
                     ) { menu(item) }
                 }
+                item { ItemCard("下载任务", "进行中和失败的任务，手机版页面", titleColor = WColors.dim) { activity.open<DownloadManageActivity>() } }
+                item { ItemCard("存储空间", "看什么占地方，手机版页面", titleColor = WColors.dim) { activity.open<StorageManageActivity>() } }
                 if (books.any { it.bytes > 0 }) {
                     item {
                         ItemCard("清除所有书的缓存", titleColor = WColors.error) {

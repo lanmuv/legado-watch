@@ -16,6 +16,16 @@ class WatchBackupTest {
         assertTrue("没有备份成功" in backupProblem(BackupResult(packed = false))!!)
     }
 
+    /** 本地没打包成，云端有了：不用再备份一次，但要说清楚手表上没有 */
+    @Test
+    fun cloudSuccessIsNotReportedAsFailure() {
+        val result = BackupResult(packed = false) + BackupResult(packed = true, uploaded = true)
+        assertNull(backupProblem(result))
+        assertEquals("已备份到云端，手表上没有存", backupSummary(result))
+        val both = BackupResult(packed = true, savedLocally = true) + BackupResult(packed = true, uploaded = true)
+        assertEquals("备份完成，云端已经有这份备份", backupSummary(both))
+    }
+
     @Test
     fun separatePackagesAreCombined() {
         val local = BackupResult(packed = true, savedLocally = true)

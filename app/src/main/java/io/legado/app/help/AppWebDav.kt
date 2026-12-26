@@ -193,26 +193,32 @@ object AppWebDav {
      * 从WebDav下载并解压备份文件
      *
      * @param name 备份文件名
+     * @param zipPath 压缩包下载到哪里
+     * @param unzipPath 解压到哪里，原有内容会被删掉。默认的位置与备份共用，自动备份同时进行时会互相覆盖
      * @throws WebDavException 下载失败时抛出异常
      */
     @Throws(WebDavException::class)
-    suspend fun downloadAndUnzipBackup(name: String) {
+    suspend fun downloadAndUnzipBackup(
+        name: String,
+        zipPath: String = Backup.zipFilePath,
+        unzipPath: String = Backup.backupPath,
+    ) {
         val authorization = authorization ?: return
         val webDav = WebDav(rootWebDavUrl + name, authorization)
-        webDav.downloadTo(Backup.zipFilePath, true)
-        val zipFile = File(Backup.zipFilePath)
+        webDav.downloadTo(zipPath, true)
+        val zipFile = File(zipPath)
         val source = if (BackupCrypto.isEncrypted(zipFile)) {
             val password = LocalConfig.password
                 ?: throw WebDavException("备份已加密，请先设置备份密码")
-            File("${Backup.zipFilePath}.dec").also { decrypted ->
+            File("$zipPath.dec").also { decrypted ->
                 BackupCrypto.decrypt(zipFile, decrypted, password)
             }
         } else {
             zipFile
         }
         try {
-            FileUtils.delete(Backup.backupPath)
-            ZipUtils.unZipToPath(source, Backup.backupPath)
+            FileUtils.delete(unzipPath)
+            ZipUtils.unZipToPath(source, unzipPath)
         } finally {
             if (source != zipFile) FileUtils.delete(source.absolutePath)
         }

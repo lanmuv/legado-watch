@@ -86,15 +86,22 @@ object WatchUpdater {
         )
     }
 
-    private fun target(ctx: Context, release: Release) = File(File(ctx.cacheDir, DIR), release.apk)
+    /** 每个应用的安装包各放一个文件夹，更新其中一个时不会删掉另一个下到一半的 */
+    internal fun folder(cache: File, packageName: String) = File(File(cache, DIR), packageName)
 
     /** 没下完的部分按校验值命名，换了版本不会接错 */
-    private fun part(ctx: Context, release: Release) = File(File(ctx.cacheDir, DIR), release.sha256.take(16) + ".part")
+    internal fun part(folder: File, release: Release) = File(folder, release.sha256.take(16) + ".part")
+
+    /** 删掉这个应用除 [keep] 以外的文件，还有 0.1.7 以前没有分文件夹时留下的 */
+    internal fun clear(cache: File, packageName: String, keep: File? = null) {
+        val old = File(cache, DIR).listFiles().orEmpty().filter { it.isFile }
+        (folder(cache, packageName).listFiles().orEmpty().filter { it != keep } + old).forEach { it.delete() }
+    }
 
     /** 以前下载好、还没安装的包。要读完整个文件核对，对不上就删掉 */
     suspend fun downloaded(ctx: Context, release: Release, packageName: String): File? = withContext(IO) {
         checkRelease(release)
-        val file = target(ctx, release).takeIf { it.isFile } ?: return@withContext null
+        val file = File(folder(ctx.cacheDir, packageName), release.apk).takeIf { it.isFile } ?: return@withContext null
         val reason = problem(ctx, file, release, packageName) ?: return@withContext file
         AppLog.put("以前下载的安装包不能用了：$reason")
         file.delete()
@@ -120,15 +127,15 @@ object WatchUpdater {
     internal fun matches(file: File, release: Release) =
         file.length() == release.size && sha256(file).equals(release.sha256, ignoreCase = true)
 
-    fun hasPart(ctx: Context, release: Release) = part(ctx, release).length() > 0
+    fun hasPart(ctx: Context, release: Release, packageName: String) = part(folder(ctx.cacheDir, packageName), release).length() > 0
 
     /** 下载并校验。中途断开会自动接着下，仍然失败时保留已下载的部分，下次继续 */
     suspend fun download(ctx: Context, release: Release, packageName: String, onProgress: (Int) -> Unit): File = withContext(IO) {
         checkRelease(release)
-        val file = target(ctx, release)
-        val part = part(ctx, release)
-        val dir = File(ctx.cacheDir, DIR).apply { mkdirs() }
-        dir.listFiles()?.forEach { if (it != part) it.delete() }
+        val dir = folder(ctx.cacheDir, packageName).apply { mkdirs() }
+        val file = File(dir, release.apk)
+        val part = part(dir, release)
+        clear(ctx.cacheDir, packageName, keep = part)
         // 安装时系统还要复制一份并解开
         val need = release.size * 4 - part.length()
         if (dir.usableSpace < need) throw NoStackTraceException("手表空间不够，先腾出 ${need / 1024 / 1024} MB")
@@ -141,10 +148,8 @@ object WatchUpdater {
         file
     }
 
-    /** 删掉下载过的安装包 */
-    fun clearDownloads(ctx: Context) {
-        File(ctx.cacheDir, DIR).listFiles()?.forEach { it.delete() }
-    }
+    /** 装好以后删掉这个应用的安装包 */
+    fun clearDownloads(ctx: Context, packageName: String) = clear(ctx.cacheDir, packageName)
 
     /** 公共客户端限定整个请求 60 秒内完成，手表网速慢时几十兆下不完。断网时连接不会报错，15 秒没数据就重连 */
     private val client by lazy {

@@ -15,6 +15,8 @@ class WatchPaletteTest {
         // 中灰：黑字白字都不宽裕
         0xFF888888 to 0xFFFFB27A, 0xFF888888 to 0xFF888888, 0xFF757575 to 0xFFFFB27A, 0xFF777777 to 0xFF000000,
         0xFF737373 to 0xFFFFFFFF, 0xFFA0A0A0 to 0xFF6750A4, 0xFF9E9E9E to 0xFFF44336, 0xFF808890 to 0xFF8090A0,
+        // 书架截图里的浅粉色
+        0xFFF5E6EA to 0xFFB0506E, 0xFFFFFFFF to 0xFFFF9EC0, 0xFFDBB9C8 to 0xFFDBB9C8,
         0xFF000000 to 0xFF000000, 0xFFFFFFFF to 0xFFFFFFFF, 0xFF102040 to 0xFF102040,
     )
 
@@ -25,6 +27,8 @@ class WatchPaletteTest {
         assertTrue(name, contrast(p.text, p.surface) >= 7f)
         assertTrue(name, contrast(p.text, p.background) >= 4.5f)
         assertTrue(name, contrast(p.text, p.highlight) >= 4.5f)
+        assertTrue(name, contrast(p.accentOnHighlight, p.highlight) >= 4.5f)
+        assertTrue(name, contrast(p.dimOnHighlight, p.highlight) >= 4.5f)
         assertTrue(name, contrast(p.accent, p.surface) >= 4f)
         assertTrue(name, contrast(p.accent, p.background) >= 4f)
         assertTrue(name, contrast(p.dim, p.background) >= 4.5f)
@@ -39,6 +43,8 @@ class WatchPaletteTest {
         val p = WatchPalette(Color(level, level, level), Color(0xFFFFB27A))
         assertTrue("$level", contrast(p.text, p.surface) >= 7f)
         assertTrue("$level", contrast(p.dim, p.surface) >= 4.5f)
+        assertTrue("$level", contrast(p.dimOnHighlight, p.highlight) >= 4.5f)
+        assertTrue("$level", contrast(p.accentOnHighlight, p.highlight) >= 4.5f)
         assertTrue("$level", contrast(p.dim, p.background) >= 4.5f)
     }
 

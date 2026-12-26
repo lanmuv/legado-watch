@@ -1,5 +1,15 @@
 package io.legado.app.watch
 
+import kotlinx.coroutines.delay
+import io.legado.app.service.WebService
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.State
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.foundation.layout.BoxWithConstraints
 import android.app.Activity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -70,6 +80,8 @@ fun ShelfScreen() {
     }.collectAsStateWithLifecycle(null)
     val updating by main.onUpBooksLiveData.watchAsState(0)
     val aloud by rememberAloudState()
+    val sharing by rememberSharing()
+    val knowsLongPress = remember(overlays.isEmpty) { WatchPrefs.knowsLongPress(activity) }
 
     LaunchedEffect(Unit) { main.postLoad() }
 
@@ -97,7 +109,7 @@ fun ShelfScreen() {
     }
 
     fun menu(item: BookShelfDisplay) = overlays.menu(
-        item.name,
+        item.name.also { WatchPrefs.setKnowsLongPress(activity) },
         buildList {
             add(MenuEntry("书籍详情") { overlays.push { BookInfoScreen(item.name, item.author, item.bookUrl, it) } })
             if (!item.isLocal) {
@@ -149,6 +161,13 @@ fun ShelfScreen() {
                 }
             }
         }
+        if (sharing) {
+            item(key = "sharing") {
+                ItemCard("网页传书开着", "点这里看地址或停止", icon = Icons.Rounded.Wifi, titleColor = WColors.accent) {
+                    overlays.push { WebServiceScreen() }
+                }
+            }
+        }
         if (recent != null) {
             item(key = "recent") {
                 Card(
@@ -158,15 +177,35 @@ fun ShelfScreen() {
                 ) { ShelfRow(recent, if (recent.durChapterIndex > 0 || recent.durChapterPos > 0) "继续阅读" else "开始阅读") }
             }
         }
-        item(key = "actions") {
-            ButtonRow {
-                RoundButton(Icons.Rounded.Search, "搜索", size = 42.dp, label = "搜索") { overlays.push { SearchScreen() } }
-                RoundButton(Icons.Rounded.Add, "导入", size = 42.dp, label = "导入") { overlays.push { ImportScreen() } }
-                RoundButton(Icons.Rounded.Refresh, "更新", size = 42.dp, label = "更新") {
-                    main.upAllBookToc()
-                    activity.toastOnUi("正在更新目录")
+        if (list?.isEmpty() == true) {
+            item(key = "empty") { Hint("书架还是空的") }
+            item(key = "import") {
+                ItemCard("用手机或电脑传书、导入书源", "同一个 Wi-Fi 下扫码即可", icon = Icons.Rounded.Add, titleColor = WColors.accent) {
+                    overlays.push { ImportScreen() }
                 }
-                RoundButton(Icons.Rounded.Settings, "设置", size = 42.dp, label = "设置") { overlays.push { SettingsScreen() } }
+            }
+        }
+        item(key = "actions") {
+            fun update() {
+                main.upAllBookToc()
+                activity.toastOnUi("正在更新目录")
+            }
+            BoxWithConstraints {
+                val hasBooks = !list.isNullOrEmpty()
+                // 小表盘放不下四个，少用的收进「更多」；没有书时不用更新
+                val narrow = hasBooks && maxWidth < 198.dp
+                ButtonRow {
+                    RoundButton(Icons.Rounded.Search, "搜索", size = 42.dp, label = "搜索") { overlays.push { SearchScreen() } }
+                    RoundButton(Icons.Rounded.Add, "导入", size = 42.dp, label = "导入") { overlays.push { ImportScreen() } }
+                    if (hasBooks && !narrow) RoundButton(Icons.Rounded.Refresh, "更新", size = 42.dp, label = "更新", onClick = ::update)
+                    if (narrow) {
+                        RoundButton(Icons.Rounded.MoreHoriz, "更多", size = 42.dp, label = "更多") {
+                            overlays.menu(null, listOf(MenuEntry("设置") { overlays.push { SettingsScreen() } }, MenuEntry("更新全部目录", action = ::update)))
+                        }
+                    } else {
+                        RoundButton(Icons.Rounded.Settings, "设置", size = 42.dp, label = "设置") { overlays.push { SettingsScreen() } }
+                    }
+                }
             }
         }
         if (updating > 0) item(key = "updating") { Hint("正在更新目录，还剩 $updating 本", WColors.accent) }
@@ -194,14 +233,7 @@ fun ShelfScreen() {
         }
         when {
             list == null || shown == null -> item { Hint("读取中…") }
-            list.isEmpty() -> {
-                item { Hint("书架还是空的") }
-                item {
-                    ItemCard("用手机或电脑传书、导入书源", "同一个 Wi-Fi 下扫码即可", icon = Icons.Rounded.Add) {
-                        overlays.push { ImportScreen() }
-                    }
-                }
-            }
+            list.isEmpty() -> Unit
             shown.isEmpty() && filtered -> item { Hint(if (view.keyword.isEmpty()) "这个分组里没有书" else "书架里没有找到") }
             else -> shown.forEach { book ->
                 item(key = book.bookUrl) {
@@ -213,16 +245,37 @@ fun ShelfScreen() {
                 }
             }
         }
+        if (!list.isNullOrEmpty() && !knowsLongPress) item(key = "tip") { Hint("长按一本书可以缓存、分组或移出") }
     }
 }
 
+/** 网页传书的服务是不是开着。离开那一页它还在运行，要能看见 */
+@Composable
+private fun rememberSharing(): State<Boolean> {
+    val state = remember { mutableStateOf(WebService.isRun) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val active = LocalPageActive.current
+    LaunchedEffect(lifecycle, active) {
+        if (active) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                state.value = WebService.isRun
+                delay(1000)
+            }
+        }
+    }
+    return state
+}
+
+/** [tag] 不为空时是突出显示的那张卡片，底色不同，小字的颜色也要跟着换 */
 @Composable
 private fun ShelfRow(book: BookShelfDisplay, tag: String?) {
+    val accent = if (tag != null) WColors.accentOnHighlight else WColors.accent
+    val dim = if (tag != null) WColors.dimOnHighlight else WColors.dim
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Cover(book.getDisplayCover(), book.origin, 34.dp)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            if (tag != null) Text(tag, color = WColors.accent, fontSize = 10.sp, lineHeight = 13.sp)
+            if (tag != null) Text(tag, color = accent, fontSize = 10.sp, lineHeight = 13.sp)
             Text(
                 book.name,
                 fontSize = 14.sp,
@@ -231,23 +284,28 @@ private fun ShelfRow(book: BookShelfDisplay, tag: String?) {
                 maxLines = if (tag != null) 1 else 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                book.durChapterTitle ?: book.author,
-                color = WColors.dim,
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        val unread = book.getUnreadChapterNum()
-        if (unread > 0) {
-            Text(
-                if (unread > 999) "999+" else "$unread",
-                color = if (book.lastCheckCount > 0) WColors.accent else WColors.faint,
-                fontSize = 11.sp,
-                modifier = Modifier.padding(start = 6.dp),
-            )
+            Row {
+                Text(
+                    book.durChapterTitle ?: book.author,
+                    color = dim,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                val unread = book.getUnreadChapterNum()
+                if (unread > 0) {
+                    Text(
+                        "未读 ${if (unread > 999) "999+" else "$unread"} 章",
+                        color = if (book.lastCheckCount > 0) accent else dim,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        maxLines = 1,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
+            }
         }
     }
 }

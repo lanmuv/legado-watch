@@ -17,7 +17,7 @@ if [ "$1" = setup ]; then
 A="/opt/android-sdk/platform-tools/adb -s emulator-5580"; P=io.legado.app.watch.release
 cd /root/legado-watch-gecko/site; [ -f pid ] && kill "$(cat pid)" 2>/dev/null; sleep .3
 nohup python3 -I server.py . > server.log 2>&1 < /dev/null & echo $! > pid
-APK=$(ls -t /root/legado-watch-build/app/build/outputs/apk/appWatch/release/*.apk | head -1); echo "$APK"
+APK=$(ls -t /root/legado-watch-out/*.apk | head -1); echo "$APK"
 $A install -r "$APK" 2>&1 | tail -1
 # 默认装浏览器项目最新的构建；要测旧版时自己 adb install -r -d
 $A install -r /root/watch-web-out/wristweb-x86.apk 2>&1 | tail -1

@@ -1,5 +1,12 @@
 package io.legado.app.watch
 
+import kotlinx.coroutines.delay
+import io.legado.app.model.webBook.SourceSearchRecord
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Observer
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material.icons.rounded.Explore
 import android.app.Activity
 import android.content.Intent
 import androidx.compose.foundation.layout.Column
@@ -78,7 +85,8 @@ fun SearchScreen() {
         }
         if (sourceCount?.isEmpty() == true) {
             item { Hint("还没有可用的书源，搜不到书", WColors.error) }
-            item { ItemCard("去导入书源") { overlays.push { ImportScreen() } } }
+            item { ItemCard("去导入书源", titleColor = WColors.accent) { overlays.push { ImportScreen() } } }
+            item { ItemCard("书源管理", "已经导入过的，去打开开关") { overlays.push { SourcesScreen() } } }
         }
         if (key.isEmpty()) {
             if (history.isNotEmpty()) {
@@ -88,16 +96,31 @@ fun SearchScreen() {
                 }
                 item { ItemCard("清空搜索记录", titleColor = WColors.dim) { vm.clearHistory() } }
             }
-        } else {
+            if (sourceCount?.isNotEmpty() == true) {
+                item { ItemCard("发现与书源", "分类榜单、订阅、书源管理", icon = Icons.Rounded.Explore) { overlays.push { FindScreen() } } }
+            }
+        } else if (sourceCount?.isEmpty() != true) {
+            val failed = records.filter { it.status == SourceSearchRecord.Status.FAILED }
             item {
-                val done = records.size
+                val done = records.count { it.endTime != null }
                 Hint(
                     when {
-                        searching -> "已找到 ${results.size} 本" + if (done > 0) "（$done 个书源）" else ""
-                        results.isEmpty() -> "没有找到"
-                        else -> "共 ${results.size} 本"
+                        searching -> "已找到 ${results.size} 本" + if (records.isNotEmpty()) "（$done / ${records.size} 个书源）" else ""
+                        results.isNotEmpty() -> "共 ${results.size} 本"
+                        failed.isNotEmpty() && failed.size == records.size -> "没有搜成：书源都没有连上"
+                        failed.isNotEmpty() -> "没有找到，有 ${failed.size} 个书源没有连上"
+                        else -> "这些书源里没有这本书"
                     },
+                    if (!searching && results.isEmpty() && failed.isNotEmpty()) WColors.error else WColors.dim,
                 )
+            }
+            if (!searching && results.isEmpty()) item { ItemCard("重新搜索", titleColor = WColors.accent) { vm.search(key) } }
+            if (!searching && failed.isNotEmpty()) {
+                item {
+                    ItemCard("${failed.size} 个书源出错", "看原因", titleColor = WColors.dim) {
+                        overlays.push { SearchFailures(failed) }
+                    }
+                }
             }
             if (searching) item { ItemCard("停止搜索", titleColor = WColors.accent) { vm.stop() } }
             items(results, key = { it.bookUrl }) { book ->
@@ -110,6 +133,12 @@ fun SearchScreen() {
             }
         }
     }
+}
+
+@Composable
+private fun SearchFailures(failed: List<SourceSearchRecord>) = Page("没搜成的书源") {
+    items(failed, key = { it.sourceUrl }) { ItemCard(it.sourceName, it.errorMsg ?: "没有说明原因") }
+    item { Hint("网络不好时可以重新搜索；一直出错的书源可以在书源管理里关掉") }
 }
 
 /** 搜索结果和发现列表共用的一行 */
@@ -146,6 +175,30 @@ fun BookInfoScreen(name: String, author: String, bookUrl: String, close: () -> U
     val chapters by vm.chapterListData.watchAsState(null)
     var inShelf by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
+    // 每次重新取目录加一，0 是不在取
+    var reloading by remember { mutableIntStateOf(0) }
+    val owner = LocalLifecycleOwner.current
+    if (reloading > 0) {
+        DisposableEffect(reloading) {
+            // 目录没变时状态也不变，所以要直接看有没有新的结果。刚接上时会先收到旧的，跳过
+            var first = true
+            val observer = Observer<List<BookChapter>> { if (!first) reloading = 0 }
+            vm.chapterListData.observe(owner, observer)
+            first = false
+            onDispose { vm.chapterListData.removeObserver(observer) }
+        }
+        // 取书籍信息失败时没有结果通知
+        LaunchedEffect(reloading) {
+            delay(RELOAD_LIMIT)
+            reloading = 0
+        }
+    }
+    // 一直没有取到书籍信息：不能停在「正在加载」
+    var waited by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(RELOAD_LIMIT)
+        waited = true
+    }
 
     LaunchedEffect(Unit) {
         vm.initData(
@@ -213,17 +266,23 @@ fun BookInfoScreen(name: String, author: String, bookUrl: String, close: () -> U
         item { Cover(current.getDisplayCover(), current.origin, 66.dp) }
         item { PageTitle(current.name) }
         item { Hint(listOf(current.author, current.originName).filter { it.isNotBlank() }.joinToString(" · ")) }
+        val hasToc = !chapters.isNullOrEmpty()
+        val loading = reloading > 0 || chapters == null && !waited
+        fun reload() {
+            if (reloading == 0) {
+                reloading = 1
+                vm.refreshBook(current)
+            }
+        }
         item {
-            val loaded = chapters != null
-            ActionButton(
-                when {
-                    !loaded -> "正在加载目录…"
-                    chapters.isNullOrEmpty() -> "没有目录"
-                    current.durChapterIndex > 0 || current.durChapterPos > 0 -> "继续阅读"
-                    else -> "开始阅读"
-                },
-                enabled = !chapters.isNullOrEmpty(),
-            ) { read(null) }
+            when {
+                hasToc -> ActionButton(if (current.durChapterIndex > 0 || current.durChapterPos > 0) "继续阅读" else "开始阅读") { read(null) }
+                loading -> ActionButton("正在加载目录…", enabled = false) {}
+                else -> ActionButton("重新加载目录", onClick = ::reload)
+            }
+        }
+        if (!hasToc && !loading) {
+            item { Hint(if (current.isLocal) "没有取到目录，文件可能已经移走或损坏" else "没有取到目录。可以重试，或者在下面换源", WColors.error) }
         }
         if (!inShelf) {
             item {
@@ -236,13 +295,20 @@ fun BookInfoScreen(name: String, author: String, bookUrl: String, close: () -> U
             }
         }
         item {
-            ItemCard("目录", chapters?.lastOrNull()?.title, icon = Icons.AutoMirrored.Rounded.List, trailing = chapters?.size?.toString()) {
-                val list = chapters ?: return@ItemCard
-                overlays.push { closeToc ->
-                    ChapterList(list, current.durChapterIndex) {
+            ItemCard(
+                "目录",
+                chapters?.lastOrNull()?.title ?: if (loading) "正在加载…" else "没有取到，点这里重试",
+                icon = Icons.AutoMirrored.Rounded.List,
+                trailing = chapters?.size?.takeIf { it > 0 }?.toString(),
+            ) {
+                // 分段加载的目录会越来越长，页面里要用最新的
+                if (hasToc) overlays.push { closeToc ->
+                    ChapterList(chapters.orEmpty(), current.durChapterIndex) {
                         closeToc()
                         read(it)
                     }
+                } else if (!loading) {
+                    reload()
                 }
             }
         }
@@ -255,7 +321,7 @@ fun BookInfoScreen(name: String, author: String, bookUrl: String, close: () -> U
             }
         }
         if (!current.isLocal) {
-            item { ItemCard("刷新") { vm.refreshBook(current) } }
+            item { ItemCard(if (reloading > 0) "正在刷新…" else "刷新", "重新取简介和目录") { reload() } }
             item {
                 ItemCard("换源", current.originName) {
                     overlays.push { closeSources ->
@@ -294,6 +360,9 @@ fun BookInfoScreen(name: String, author: String, bookUrl: String, close: () -> U
     }
 }
 
+/** 取目录最多等这么久，到时间就让用户重试 */
+private const val RELOAD_LIMIT = 30_000L
+
 /** 正文规则读「书籍变量」的书源才显示这一项 */
 private fun BookSource.usesBookVariable(): Boolean =
     listOfNotNull(ruleContent?.content, ruleContent?.subContent).any { BOOK_VARIABLE in it }
@@ -311,16 +380,37 @@ private fun htmlToText(html: String): String = if ('<' in html) {
 
 // ---------- 目录 ----------
 
+/** [onReload] 重新取目录，取到的写进数据库；为空时不能重取 */
 @Composable
-fun TocScreen(bookUrl: String, current: Int, onPick: (Int) -> Unit) {
-    val chapters by produceState<List<BookChapter>?>(null) {
-        value = withContext(IO) { appDb.bookChapterDao.getChapterList(bookUrl) }
+fun TocScreen(bookUrl: String, current: Int, onReload: (() -> Unit)? = null, onPick: (Int) -> Unit) {
+    var tries by remember { mutableIntStateOf(0) }
+    var waiting by remember { mutableStateOf(false) }
+    val chapters by produceState<List<BookChapter>?>(null, tries) {
+        suspend fun load() = withContext(IO) { appDb.bookChapterDao.getChapterList(bookUrl) }
+        value = load()
+        if (tries == 0) return@produceState
+        // 重新取目录要联网，边等边看有没有写进来
+        val end = System.nanoTime() + RELOAD_LIMIT * 1_000_000
+        while (value.isNullOrEmpty() && System.nanoTime() < end) {
+            delay(1000)
+            value = load()
+        }
+        waiting = false
     }
     val list = chapters
-    if (list == null) {
-        Page("目录") { item { Hint("读取中…") } }
-    } else {
-        ChapterList(list, current, onPick)
+    when {
+        list == null -> Page("目录") { item { Hint("读取中…") } }
+        list.isNotEmpty() -> ChapterList(list, current, onPick)
+        else -> Page("目录") {
+            item { Hint(if (waiting) "正在重新加载…" else "这本书还没有目录", if (waiting) WColors.dim else WColors.error) }
+            if (onReload != null && !waiting) item {
+                ActionButton("重新加载目录") {
+                    waiting = true
+                    tries++
+                    onReload()
+                }
+            }
+        }
     }
 }
 
@@ -329,45 +419,46 @@ fun ChapterList(chapters: List<BookChapter>, current: Int, onPick: (Int) -> Unit
     val overlays = LocalOverlays.current
     var reversed by remember { mutableStateOf(false) }
     val shown = remember(chapters, reversed) { if (reversed) chapters.asReversed() else chapters }
-    val curPosition = chapters.indexOfFirst { it.index == current }.coerceAtLeast(0)
+    val position = shown.indexOfFirst { it.index == current }.coerceAtLeast(0)
+    // 当前章上面多一行「跳转」：打开就停在当前章，不用先滚回几百章前的顶部
+    val inline = position > 0
+    fun itemOf(chapter: Int) = HEADER_ITEMS + chapter + if (inline && chapter >= position) 1 else 0
     // 列表前面有标题和工具行两项；打开时当前章节在屏幕中间
-    val state = rememberScalingLazyListState(initialCenterItemIndex = curPosition + HEADER_ITEMS)
+    val state = rememberScalingLazyListState(initialCenterItemIndex = itemOf(position))
     val scope = rememberCoroutineScope()
+    // 换顺序以后仍然停在当前章
+    var sorted by remember { mutableStateOf(false) }
+    LaunchedEffect(reversed) { if (sorted) state.scrollToItem(itemOf(position)) }
+
+    fun jump() = overlays.number(
+        "跳到第几章", chapters.size, "章",
+        listOf(
+            MenuEntry("当前章") { scope.launch { state.scrollToItem(itemOf(position)) } },
+            MenuEntry("最新章") { scope.launch { state.scrollToItem(itemOf(if (reversed) 0 else chapters.size - 1)) } },
+            MenuEntry(if (reversed) "改正序" else "改倒序") {
+                sorted = true
+                reversed = !reversed
+            },
+        ),
+    ) { number -> scope.launch { state.scrollToItem(itemOf(if (reversed) chapters.size - number else number - 1)) } }
+
+    @Composable
+    fun Chapter(chapter: BookChapter) = if (chapter.isVolume) {
+        SectionTitle(chapter.title)
+    } else {
+        ItemCard(chapter.title, selected = chapter.index == current, titleColor = if (chapter.index == current) WColors.accent else WColors.text) {
+            onPick(chapter.index)
+        }
+    }
 
     Page("目录 · ${chapters.size} 章", state) {
-        item {
-            ItemCard("跳转 / 排序", trailing = if (reversed) "倒序" else "正序") {
-                overlays.menu(
-                    "目录",
-                    listOf(
-                        MenuEntry("输入章节序号") {
-                            overlays.input(
-                                TextRequest("第几章", ascii = true, hint = "1 - ${chapters.size}") { text ->
-                                    val number = text.trim().toIntOrNull()?.coerceIn(1, chapters.size) ?: return@TextRequest
-                                    val position = if (reversed) chapters.size - number else number - 1
-                                    scope.launch { state.scrollToItem(position + HEADER_ITEMS) }
-                                },
-                            )
-                        },
-                        MenuEntry("回到顶部") { scope.launch { state.scrollToItem(0) } },
-                        MenuEntry("跳到底部") { scope.launch { state.scrollToItem(chapters.size - 1 + HEADER_ITEMS) } },
-                        MenuEntry(if (reversed) "改为正序" else "改为倒序") {
-                            reversed = !reversed
-                            scope.launch { state.scrollToItem(0) }
-                        },
-                    ),
-                )
-            }
+        item { ItemCard("跳转 / 排序", trailing = if (reversed) "倒序" else "正序") { jump() } }
+        items(shown.subList(0, if (inline) position else 0), key = { it.index }) { Chapter(it) }
+        if (inline) item(key = "jump") {
+            val number = if (reversed) chapters.size - position else position + 1
+            ItemCard("第 $number / ${chapters.size} 章", trailing = "跳转", titleColor = WColors.dim) { jump() }
         }
-        items(shown, key = { it.index }) { chapter ->
-            if (chapter.isVolume) {
-                SectionTitle(chapter.title)
-            } else {
-                ItemCard(chapter.title, selected = chapter.index == current, titleColor = if (chapter.index == current) WColors.accent else WColors.text) {
-                    onPick(chapter.index)
-                }
-            }
-        }
+        items(shown.subList(if (inline) position else 0, shown.size), key = { it.index }) { Chapter(it) }
     }
 }
 

@@ -1,5 +1,8 @@
 package io.legado.app.watch
 
+import java.util.WeakHashMap
+import android.view.WindowManager
+import android.app.Activity
 import android.app.Application
 import android.widget.ImageView
 import androidx.compose.foundation.background
@@ -76,5 +79,23 @@ fun Cover(path: String?, origin: String?, width: Dp, modifier: Modifier = Modifi
                 },
             )
         }
+    }
+}
+
+private val awake = WeakHashMap<Activity, Int>()
+
+/** 显示着的时候不熄屏。几处可能同时要求，都不要了才恢复 */
+@Composable
+internal fun KeepScreenOn(on: Boolean = true) {
+    val activity = LocalContext.current.findActivity() ?: return
+    if (on) DisposableEffect(activity) {
+        fun hold(change: Int) {
+            val count = (awake[activity] ?: 0) + change
+            awake[activity] = count
+            val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            if (count > 0) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
+        }
+        hold(1)
+        onDispose { hold(-1) }
     }
 }

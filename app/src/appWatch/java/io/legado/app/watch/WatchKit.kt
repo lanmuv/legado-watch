@@ -106,6 +106,8 @@ object WColors {
     val highlight get() = palette.highlight
     val track get() = palette.track
     val dim get() = palette.dim
+    val accentOnHighlight get() = palette.accentOnHighlight
+    val dimOnHighlight get() = palette.dimOnHighlight
     val faint get() = palette.faint
     val error get() = palette.error
     val dangerSurface get() = palette.dangerSurface
@@ -128,7 +130,7 @@ fun WatchTheme(content: @Composable () -> Unit) {
             LocalContentColor provides WColors.text,
             LocalTextStyle provides TextStyle(color = WColors.text, fontSize = 14.sp),
             // 阅读页的 Context 密度被调低过，这里统一用屏幕真实密度
-            LocalDensity provides Density(systemDensity(), 1f),
+            LocalDensity provides Density(systemDensity(), if (WatchPrefs.bigText(appCtx)) 1.18f else 1f),
             content = content,
         )
     }

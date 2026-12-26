@@ -1,5 +1,8 @@
 package io.legado.app.watch
 
+import io.legado.app.ui.book.read.ReadBookViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.compose.foundation.layout.BoxWithConstraints
 import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.BroadcastReceiver
@@ -154,6 +157,9 @@ object WatchReaderUi : WatchUi {
         return true
     }
 
+    override fun openCaptcha(context: Context, config: Intent.() -> Unit) =
+        context.startActivity(Intent(context, WatchCaptchaActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply(config).stashLargeTexts())
+
     override fun showReadMenu(activity: ReadBookActivity) = showPanel(activity) { close -> ReaderMenu(activity, close) }
 
     /** 盖在正文上的整页内容，右滑关闭 */
@@ -298,10 +304,16 @@ private fun ReaderMenu(activity: ReadBookActivity, close: () -> Unit) {
                 RoundButton(Icons.Rounded.SkipPrevious, "上一章", label = "上一章") {
                     if (ReadBook.moveToPrevChapter(upContent = true, toLast = false)) close() else activity.toastOnUi("已经是第一章")
                 }
-                RoundButton(Icons.AutoMirrored.Rounded.List, "目录", filled = true, label = "目录", size = 52.dp) {
+                RoundButton(Icons.AutoMirrored.Rounded.List, "目录，长按输入章节序号", filled = true, label = "目录", size = 52.dp, onLongClick = {
+                    val total = ReadBook.simulatedChapterSize
+                    if (total > 0) overlays.number("打开第几章", total, "章") { number ->
+                        close()
+                        ReadBook.openChapter(number - 1)
+                    }
+                }) {
                     book ?: return@RoundButton
                     overlays.push { closeToc ->
-                        TocScreen(book.bookUrl, ReadBook.durChapterIndex) { index ->
+                        TocScreen(book.bookUrl, ReadBook.durChapterIndex, onReload = { activity.model.loadChapterList(book) }) { index ->
                             closeToc()
                             close()
                             // 不走 skipToChapter：它会让退出时多问一句“是否恢复跳转前的进度”
@@ -315,39 +327,45 @@ private fun ReaderMenu(activity: ReadBookActivity, close: () -> Unit) {
             }
         }
         item {
-            ButtonRow {
-                RoundButton(
-                    if (aloudPlaying) Icons.Rounded.Pause else Icons.Rounded.Headphones,
-                    "朗读",
-                    size = 42.dp,
-                    label = if (aloudPlaying) "暂停" else "朗读",
-                ) {
-                    // 一个语音引擎都没有时，点了也不会出声，直接带去选引擎
-                    if (!BaseReadAloudService.isRun && aloudHasNoEngine(activity)) {
-                        overlays.push { EngineScreen() }
-                        return@RoundButton
-                    }
-                    postEvent(EventBus.MEDIA_BUTTON, true)
-                    aloudPlaying = !aloudPlaying
-                    close()
-                }
-                if (BaseReadAloudService.isRun) {
-                    RoundButton(Icons.Rounded.Tune, "朗读控制", size = 42.dp, label = "控制") {
-                        overlays.push { AloudControlScreen(it) }
-                    }
-                } else {
-                    RoundButton(Icons.Rounded.Timer, "自动翻页", size = 42.dp, label = "自动翻页") {
+            BoxWithConstraints {
+                // 放不下四个时去掉退出：右滑、返回键和菜单最下面都能退出
+                val narrow = maxWidth < 198.dp
+                ButtonRow {
+                    RoundButton(Icons.Rounded.BookmarkAdd, "加书签", size = 42.dp, label = "书签") {
+                        addBookmark(activity)
                         close()
-                        activity.autoPage()
                     }
-                }
-                RoundButton(Icons.Rounded.BookmarkAdd, "加书签", size = 42.dp, label = "书签") {
-                    addBookmark(activity)
-                    close()
-                }
-                RoundButton(Icons.AutoMirrored.Rounded.Logout, "退出阅读", size = 42.dp, label = "退出") {
-                    close()
-                    activity.finish()
+                    RoundButton(
+                        if (aloudPlaying) Icons.Rounded.Pause else Icons.Rounded.Headphones,
+                        "朗读",
+                        size = 42.dp,
+                        label = if (aloudPlaying) "暂停" else "朗读",
+                    ) {
+                        // 一个语音引擎都没有时，点了也不会出声，直接带去选引擎
+                        if (!BaseReadAloudService.isRun && aloudHasNoEngine(activity)) {
+                            overlays.push { EngineScreen() }
+                            return@RoundButton
+                        }
+                        postEvent(EventBus.MEDIA_BUTTON, true)
+                        aloudPlaying = !aloudPlaying
+                        close()
+                    }
+                    if (BaseReadAloudService.isRun) {
+                        RoundButton(Icons.Rounded.Tune, "朗读控制", size = 42.dp, label = "控制") {
+                            overlays.push { AloudControlScreen(it) }
+                        }
+                    } else {
+                        RoundButton(Icons.Rounded.Timer, "自动翻页", size = 42.dp, label = "自动翻页") {
+                            close()
+                            activity.autoPage()
+                        }
+                    }
+                    if (!narrow) {
+                        RoundButton(Icons.AutoMirrored.Rounded.Logout, "退出阅读", size = 42.dp, label = "退出") {
+                            close()
+                            activity.finish()
+                        }
+                    }
                 }
             }
         }
@@ -521,9 +539,11 @@ private fun ReaderMenu(activity: ReadBookActivity, close: () -> Unit) {
             }
         }
         item {
-            ItemCard("替换净化规则") {
-                close()
-                activity.openReplaceRule()
+            ItemCard("替换净化", "去掉正文里的广告和错字") {
+                overlays.push {
+                    ReplaceScreen()
+                    DisposableEffect(Unit) { onDispose { activity.model.replaceRuleChanged() } }
+                }
             }
         }
         if (book != null && !book.isLocal) {
@@ -558,6 +578,9 @@ private fun ReaderMenu(activity: ReadBookActivity, close: () -> Unit) {
     }
 }
 
+/** 阅读页自己的那一个，不是新建的 */
+private val ReadBookActivity.model get() = ViewModelProvider(this)[ReadBookViewModel::class.java]
+
 private val TEXT_WEIGHTS = listOf(0 to "正常", 1 to "粗体", 2 to "细体")
 
 private val CHINESE_MODES = listOf(0 to "关闭", 1 to "繁体转简体", 2 to "简体转繁体")
@@ -572,9 +595,7 @@ private fun Overlays.pickPage(pages: Int, onPick: (Int) -> Unit) = push { close 
     Page("本章共 $pages 页") {
         item {
             ItemCard("输入页码", titleColor = WColors.accent) {
-                overlays.input(
-                    TextRequest("第几页", ascii = true, hint = "1 - $pages") { text -> text.trim().toIntOrNull()?.let { go(it - 1) } },
-                )
+                overlays.number("跳到第几页", pages, "页") { go(it - 1) }
             }
         }
         item { ItemCard("开头") { go(0) } }

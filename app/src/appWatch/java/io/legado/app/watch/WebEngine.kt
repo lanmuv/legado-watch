@@ -38,7 +38,7 @@ internal object WebEngine {
     private const val MIN_VERSION = 1L
 
     /** 从 1.2 起能关掉网页脚本、清掉登录，读不到登录状态时也会说明 */
-    private const val NEW_PROTOCOL = 3L
+    const val NEW_PROTOCOL = 3L
 
     /** 没装或者不是同一个开发者的包时返回 null */
     fun installedVersion(): Long? {
@@ -182,6 +182,9 @@ internal object WebEngine {
                 if (!ready.scripts && version < NEW_PROTOCOL) {
                     throw NoStackTraceException("这个订阅源关掉了网页脚本，要先把腕上浏览器更新到 1.2 才能打开")
                 }
+                if (mustUpdate(version, cleared, ready.url)) {
+                    throw NoStackTraceException("有网站退出了登录，旧版的腕上浏览器里还留着。更新腕上浏览器后才能完成退出登录，再打开网页")
+                }
                 bundle(ready, cleared)
             }
             hadCookies = !request.getString(COOKIES).isNullOrEmpty()
@@ -202,10 +205,7 @@ internal object WebEngine {
                         throw NoStackTraceException("网页内核退出了，请再试一次")
                     }
                     request.closeTexts()
-                    wait(id, ready, ::letOthers).also {
-                        // 旧版浏览器不会清，也不会答复，不再重复提
-                        if (version < NEW_PROTOCOL) clearing.remove(id)?.invoke()
-                    }
+                    wait(id, ready, ::letOthers)
                 } finally {
                     waiting.remove(-id)
                     clearing.remove(id)
@@ -322,3 +322,10 @@ internal object WebEngine {
     private const val REDIRECTED = "redirected"
     private const val CANCELLED = "cancelled"
 }
+
+/**
+ * 旧版浏览器不会清登录，也不会说明，打开网页就会把旧的登录又带回来。要清的一直留着，更新以后再清。
+ * 本机的网页（书源设置等）不带网站的登录，照常打开。
+ */
+internal fun mustUpdate(version: Long, cleared: List<String>, url: String) =
+    version < WebEngine.NEW_PROTOCOL && cleared.isNotEmpty() && !url.startsWith("http://${WatchPageServer.LOCAL}:")

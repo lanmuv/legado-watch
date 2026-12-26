@@ -1,5 +1,7 @@
 package io.legado.app.watch
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.MutableState
 import android.content.Context
 import android.content.res.Resources
 import io.legado.app.data.entities.BookGroup
@@ -18,6 +20,24 @@ object WatchPrefs {
     private const val SHELF_GROUP = "watchShelfGroup"
     private const val RESUME_READING = "watchResumeReading"
     private const val WEB_IN_BROWSER = "watchWebInBrowser"
+    private const val BIG_TEXT = "watchBigText"
+    private const val KNOWS_LONG_PRESS = "watchKnowsLongPress"
+
+    private var bigTextState: MutableState<Boolean>? = null
+
+    /** 手表界面用大一号的字，不影响正文。界面读了它，改动后会马上重画 */
+    fun bigText(ctx: Context): Boolean = bigTextState(ctx).value
+    fun setBigText(ctx: Context, value: Boolean) {
+        ctx.putPrefBoolean(BIG_TEXT, value)
+        bigTextState(ctx).value = value
+    }
+
+    private fun bigTextState(ctx: Context) =
+        bigTextState ?: mutableStateOf(ctx.getPrefBoolean(BIG_TEXT, false)).also { bigTextState = it }
+
+    /** 在书架上长按过书，不用再提示 */
+    fun knowsLongPress(ctx: Context): Boolean = ctx.getPrefBoolean(KNOWS_LONG_PRESS, false)
+    fun setKnowsLongPress(ctx: Context) = ctx.putPrefBoolean(KNOWS_LONG_PRESS, true)
 
     /** 0 慢 1 标准 2 快 */
     fun crownSpeed(ctx: Context): Int = ctx.getPrefInt(CROWN_SPEED, 1)

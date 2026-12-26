@@ -1,12 +1,13 @@
 package io.legado.app.watch
 
+import io.legado.app.data.entities.BookSource
+import io.legado.app.ui.source.recycle.SourceRecycleBinActivity
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.Lifecycle
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import android.view.WindowManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -21,7 +22,6 @@ import androidx.compose.material.icons.rounded.RssFeed
 import androidx.compose.material.icons.rounded.Source
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -94,7 +94,7 @@ fun ImportScreen() {
 }
 
 @Composable
-private fun WebServiceScreen() {
+internal fun WebServiceScreen() {
     val activity = LocalContext.current.findActivity() as Activity
     var running by remember { mutableStateOf(WebService.isRun) }
     var address by remember { mutableStateOf(if (WebService.isRun) WebService.hostAddress else "") }
@@ -112,10 +112,7 @@ private fun WebServiceScreen() {
     }
     // 传书途中熄屏会断 Wi-Fi
     val serving = running && address.startsWith("http")
-    DisposableEffect(serving) {
-        if (serving) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        onDispose { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-    }
+    KeepScreenOn(serving)
     val qr by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, address) {
         value = if (address.startsWith("http")) {
             withContext(IO) { QRCodeUtils.createQRCode(address, 360)?.asImageBitmap() }
@@ -140,6 +137,7 @@ private fun WebServiceScreen() {
                 }
                 item { Hint(address, WColors.text) }
                 item { Hint("手机或电脑连同一个 Wi-Fi，扫码或输入网址。网页上可以传书、编辑和导入书源。") }
+                item { Hint("离开这一页会接着传，书架上能停止。传大文件时最好留在这里，熄屏可能会断") }
                 item {
                     ItemCard("停止服务", titleColor = WColors.error) {
                         WebService.stop(activity)
@@ -282,6 +280,16 @@ internal fun SourcesScreen() {
     }.collectAsStateWithLifecycle(null)
     var filter by remember { mutableStateOf("") }
 
+    fun edit(source: SourceItem, title: String, value: String, required: Boolean = false, change: BookSource.(String) -> Unit) = overlays.input(
+        TextRequest(title, value) { text ->
+            val new = text.trim()
+            if (new == value || required && new.isEmpty()) return@TextRequest
+            scope.launch(IO) {
+                appDb.bookSourceDao.getBookSource(source.url)?.let { appDb.bookSourceDao.update(it.apply { change(new) }) }
+            }
+        },
+    )
+
     fun menu(source: SourceItem) = overlays.menu(
         source.name,
         buildList {
@@ -294,8 +302,10 @@ internal fun SourcesScreen() {
                     },
                 )
             }
+            add(MenuEntry("改名") { edit(source, "书源名称", source.name, required = true) { name -> bookSourceName = name } })
+            add(MenuEntry("改分组") { edit(source, "分组，多个用逗号隔开", source.group.orEmpty()) { group -> bookSourceGroup = group.ifEmpty { null } } })
             add(
-                MenuEntry("编辑（手机版页面）") {
+                MenuEntry("编辑规则（手机版页面）") {
                     activity.startActivity(
                         Intent(activity, BookSourceEditActivity::class.java).putExtra("sourceUrl", source.url),
                     )
@@ -320,6 +330,7 @@ internal fun SourcesScreen() {
         if (all.isEmpty()) {
             item { Hint("还没有书源") }
             item { ItemCard("去导入") { overlays.push { ImportScreen() } } }
+            item { RecycleBinCard(activity) }
             return@Page
         }
         item { Hint("共 ${all.size} 个，启用 ${all.count { it.enabled }} 个\n点名称可登录、看发现、删除") }
@@ -352,8 +363,13 @@ internal fun SourcesScreen() {
                 }
             }
         }
+        item { RecycleBinCard(activity) }
     }
 }
+
+@Composable
+private fun RecycleBinCard(activity: Activity) =
+    ItemCard("回收站", "找回误删的书源，手机版页面", titleColor = WColors.dim) { activity.open<SourceRecycleBinActivity>() }
 
 internal fun openLogin(activity: Activity, type: String, key: String) {
     activity.startActivity(
@@ -374,16 +390,7 @@ fun SettingsScreen() {
         onPauseOrDispose {}
     }
     Page("设置") {
-        item { SectionTitle("找书") }
-        item { ItemCard("发现", "按书源的分类和榜单找书", icon = Icons.Rounded.Explore) { overlays.push { ExploreScreen() } } }
-        item { ItemCard("订阅", "资讯和网页类订阅源", icon = Icons.Rounded.RssFeed) { overlays.push { RssScreen() } } }
-        item { ItemCard("书源管理", "启停、登录、删除", icon = Icons.Rounded.Source) { overlays.push { SourcesScreen() } } }
-
-        item { SectionTitle("阅读") }
-        item { ItemCard("全部书签") { overlays.push { AllBookmarksScreen() } } }
-        item { ItemCard("阅读记录") { overlays.push { ReadRecordScreen() } } }
-        item { ItemCard("替换净化", "去掉正文里的广告和错字") { overlays.push { ReplaceScreen() } } }
-        item { ItemCard("朗读", "语速、朗读引擎") { overlays.push { AloudScreen() } } }
+        item { SectionTitle("阅读与亮屏") }
         item {
             version
             val keep = activity.getPrefString(PreferKey.keepLight, "60")
@@ -408,6 +415,36 @@ fun SettingsScreen() {
             ThemeStateStore.version
             ItemCard("主题", "手表界面和手机版页面一起变", trailing = themeName(activity)) { overlays.push { ThemeScreen() } }
         }
+        item {
+            ToggleCard("界面文字大一号", WatchPrefs.bigText(activity), "书架、菜单和设置；正文字号在阅读菜单里调") {
+                WatchPrefs.setBigText(activity, it)
+            }
+        }
+
+        item { SectionTitle("表冠") }
+        item {
+            version
+            ItemCard("滚动速度", trailing = CROWN_SPEEDS[WatchPrefs.crownSpeed(activity)].second) {
+                overlays.pick("滚动速度", CROWN_SPEEDS, WatchPrefs.crownSpeed(activity)) {
+                    WatchPrefs.setCrownSpeed(activity, it)
+                    version++
+                }
+            }
+        }
+        item {
+            version
+            ToggleCard("反转方向", WatchPrefs.crownReverse(activity)) {
+                WatchPrefs.setCrownReverse(activity, it)
+                version++
+            }
+        }
+
+        item { SectionTitle("内容") }
+        item { ItemCard("发现与书源", "分类榜单、订阅、书源管理", icon = Icons.Rounded.Explore) { overlays.push { FindScreen() } } }
+        item { ItemCard("全部书签") { overlays.push { AllBookmarksScreen() } } }
+        item { ItemCard("阅读记录") { overlays.push { ReadRecordScreen() } } }
+        item { ItemCard("替换净化", "去掉正文里的广告和错字") { overlays.push { ReplaceScreen() } } }
+        item { ItemCard("朗读", "语速、朗读引擎") { overlays.push { AloudScreen() } } }
 
         item { SectionTitle("网页") }
         item {
@@ -434,24 +471,6 @@ fun SettingsScreen() {
             ItemCard("腕上浏览器", state) { overlays.push { WebEngineScreen() } }
         }
 
-        item { SectionTitle("表冠") }
-        item {
-            version
-            ItemCard("滚动速度", trailing = CROWN_SPEEDS[WatchPrefs.crownSpeed(activity)].second) {
-                overlays.pick("滚动速度", CROWN_SPEEDS, WatchPrefs.crownSpeed(activity)) {
-                    WatchPrefs.setCrownSpeed(activity, it)
-                    version++
-                }
-            }
-        }
-        item {
-            version
-            ToggleCard("反转方向", WatchPrefs.crownReverse(activity)) {
-                WatchPrefs.setCrownReverse(activity, it)
-                version++
-            }
-        }
-
         item { SectionTitle("数据与其他") }
         item { ItemCard("离线缓存", "下载章节，没网也能看") { overlays.push { CacheScreen() } } }
         item { ItemCard("备份与同步", "WebDAV 同步进度和书架") { overlays.push { BackupScreen() } } }
@@ -460,6 +479,17 @@ fun SettingsScreen() {
             ItemCard("检查更新", "当前 ${BuildConfig.VERSION_NAME}") { overlays.push { UpdateScreen() } }
         }
         item { Hint("基于 Legado Max，GPL-3.0 开源\ngithub.com/lanmuv/legado-watch") }
+    }
+}
+
+/** 找书的几个入口，设置和搜索页都能进 */
+@Composable
+internal fun FindScreen() {
+    val overlays = LocalOverlays.current
+    Page("发现与书源") {
+        item { ItemCard("发现", "按书源的分类和榜单找书", icon = Icons.Rounded.Explore) { overlays.push { ExploreScreen() } } }
+        item { ItemCard("订阅", "资讯和网页类订阅源", icon = Icons.Rounded.RssFeed) { overlays.push { RssScreen() } } }
+        item { ItemCard("书源管理", "启停、登录、改名、删除", icon = Icons.Rounded.Source) { overlays.push { SourcesScreen() } } }
     }
 }
 
@@ -549,18 +579,14 @@ private fun PackageScreen(
         version = installed()
         val target = release
         if (file != null && target != null && (version ?: 0) >= target.versionCode) {
-            WatchUpdater.clearDownloads(activity)
+            WatchUpdater.clearDownloads(activity, packageName)
             file = null
             needPermission = false
         }
         onPauseOrDispose {}
     }
     // 下载时熄屏会断 Wi-Fi
-    val downloading = percent >= 0
-    DisposableEffect(downloading) {
-        if (downloading) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        onDispose { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-    }
+    KeepScreenOn(percent >= 0)
 
     fun install(apk: File) {
         error = ""
@@ -605,7 +631,7 @@ private fun PackageScreen(
                     when {
                         percent >= 0 -> ActionButton("下载 $percent%", enabled = false) {}
                         apk != null -> ActionButton("安装") { install(apk) }
-                        WatchUpdater.hasPart(activity, latest) -> ActionButton("继续下载") { download(latest) }
+                        WatchUpdater.hasPart(activity, latest, packageName) -> ActionButton("继续下载") { download(latest) }
                         else -> ActionButton("下载并安装") { download(latest) }
                     }
                 }

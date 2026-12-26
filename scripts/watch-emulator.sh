@@ -1,7 +1,7 @@
 #!/bin/sh
 # 在构建服务器上开圆屏模拟器（Wear OS 国行 API 30，466×466）验证界面。
 # 用法：scripts/watch-emulator.sh start | stop | shot <文件.png> | adb <参数...>
-# 服务器内存小：start 前会停掉本项目的 Gradle 守护进程，用完记得 stop。
+# 服务器内存小：用完记得 stop。
 set -e
 SDK=/opt/android-sdk
 ADB="$SDK/platform-tools/adb -s emulator-5580"
@@ -10,7 +10,6 @@ case $cmd in
 start)
   ~/bsh "set -e
     if pgrep -f '[G]radleWrapperMain|[g]radle-wrapper.jar' >/dev/null; then echo 'Gradle 正在构建，先等它结束'; exit 1; fi
-    cd /root/legado-watch-build && sh ./gradlew --stop >/dev/null 2>&1 || true
     A=\$HOME/.android/avd; mkdir -p \$A/lwatch.avd
     printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-30\n' \$A/lwatch.avd > \$A/lwatch.ini
     cat > \$A/lwatch.avd/config.ini <<X
