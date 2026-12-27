@@ -1,5 +1,7 @@
 > **这是 [Legado Max](https://github.com/Suml-1/Legado_Max) 的圆屏手表版「腕上阅读」。**
-> 正文按圆弧逐行排版，支持表冠翻页，常用页面为 466×466 圆屏重做。
+> 正文按圆弧逐行排版，支持表冠翻页；书架、搜索、目录、换源、听书、订阅等常用页面为 466×466 圆屏重做。
+> 手表没有 WebView 也能用需要网页的书源（另装[腕上浏览器](https://github.com/lanmuv/watch-web)）；选中正文可以直接问[腕上AI](https://github.com/lanmuv/wristai)。
+> 要求 Android 9 以上的手表。书架和进度可以用 WebDAV 和手机版同步，也可以在手机上用网页传书。
 > 下载：[最新版](https://github.com/lanmuv/legado-watch/releases/latest) ｜ 说明：[WATCH.md](WATCH.md) ｜ 改动都在 `watch` 分支
 >
 > 以下是原项目的说明。手表版的问题请不要反馈给原作者。

@@ -33,7 +33,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.graphics.toColorInt
 import io.legado.app.constant.PreferKey
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ThemeConfig
@@ -256,4 +255,5 @@ private fun ThemeCard(theme: ThemeConfig.Config, current: ThemeConfig.Config?, o
     }
 }
 
-private fun opaque(color: String) = Color(color.toColorInt()).copy(alpha = 1f)
+/** 主题里的颜色都是 #RRGGBB 或 #AARRGGBB */
+private fun opaque(color: String) = Color(color.removePrefix("#").takeLast(6).toLong(16) or 0xFF000000)
