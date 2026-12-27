@@ -195,8 +195,6 @@ android {
             manifestPlaceholders = [app_name: "@string/app_name_watch"]
             versionCode = watchVersionCode
             versionName = watchVersionName
-            buildConfigField "String", "WATCH_UPDATE_BASE", "\"https://mumu.cn-nb2.rains3.com/legado-watch/\""
-            buildConfigField "String", "WATCH_BROWSER_BASE", "\"https://mumu.cn-nb2.rains3.com/wristweb/\""
             ndk {
                 // 模拟器验证时用 -PwatchAbis=x86 覆盖
                 abiFilters.addAll((project.findProperty("watchAbis") ?: "armeabi-v7a,arm64-v8a").toString().split(","))

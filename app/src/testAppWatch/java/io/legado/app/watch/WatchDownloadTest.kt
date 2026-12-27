@@ -48,8 +48,8 @@ class WatchDownloadTest {
         override fun close() = socket.close()
     }
 
-    private fun run(server: Server, part: File) = runBlocking {
-        WatchUpdater.fetchAll(server.url, part, data.size.toLong(), {}, retryDelay = 1, client = OkHttpClient())
+    private fun run(server: Server, part: File, vararg backups: Server) = runBlocking {
+        WatchUpdater.fetchAll(listOf(server.url) + backups.map { it.url }, part, data.size.toLong(), {}, retryDelay = 1, client = OkHttpClient())
     }
 
     private fun withPart(block: (File) -> Unit) {
@@ -89,10 +89,41 @@ class WatchDownloadTest {
         }
     }
 
+    /** GitHub 连不上时换备用地址，从已有的部分接着下 */
+    @Test
+    fun continuesFromBackup() = withPart { part ->
+        part.writeBytes(data.copyOf(5000))
+        Server(perRequest = 0).use { github ->
+            Server(perRequest = data.size).use { backup ->
+                run(github, part, backup)
+                assertArrayEquals(data, part.readBytes())
+                assertEquals(listOf(5000), backup.starts)
+            }
+        }
+    }
+
+    /** GitHub 正常时不能去碰备用地址 */
+    @Test
+    fun leavesBackupAloneWhenFirstWorks() = withPart { part ->
+        Server(perRequest = data.size).use { github ->
+            Server(perRequest = data.size).use { backup ->
+                run(github, part, backup)
+                assertArrayEquals(data, part.readBytes())
+                assertEquals(0, backup.starts.size)
+            }
+        }
+    }
+
+    @Test
+    fun githubComesFirst() {
+        assertEquals("https://github.com/lanmuv/legado-watch/releases/latest/download/latest.json", WatchUpdater.APP.manifestUrls()[0])
+        assertEquals("https://github.com/lanmuv/watch-web/releases/download/v1.3/a.apk", WatchUpdater.BROWSER.apkUrls("1.3", "a.apk")[0])
+    }
+
     /** 大小一样、内容不同的旧文件不能当作下载好的安装包 */
     @Test
     fun sameSizeIsNotEnough() = withPart { part ->
-        fun release(sha: String) = WatchUpdater.Release("", 1, "1", "a.apk", sha, data.size.toLong(), "")
+        fun release(sha: String) = WatchUpdater.Release(emptyList(), 1, "1", "a.apk", sha, data.size.toLong(), "")
         val sha = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
         part.writeBytes(data)
         assertTrue(WatchUpdater.matches(part, release(sha)))
@@ -106,7 +137,7 @@ class WatchDownloadTest {
     fun appsKeepTheirOwnDownloads() {
         val cache = createTempDirectory("watch").toFile()
         try {
-            val release = WatchUpdater.Release("", 1, "1", "a.apk", "ab".repeat(32), 10, "")
+            val release = WatchUpdater.Release(emptyList(), 1, "1", "a.apk", "ab".repeat(32), 10, "")
             val parts = listOf("reader", "browser").map { name ->
                 val folder = WatchUpdater.folder(cache, name).apply { mkdirs() }
                 WatchUpdater.part(folder, release).apply { writeText(name) }

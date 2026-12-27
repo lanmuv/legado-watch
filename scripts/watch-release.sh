@@ -1,6 +1,6 @@
 #!/bin/sh
-# 开发机上执行：把构建服务器上的正式包和 latest.json 发布到对象存储（rclone 凭据只在服务器上）。
-# 用法：scripts/watch-release.sh "更新说明"    先用 scripts/watch-sign.sh 签名
+# 开发机上执行：把构建服务器上的正式包和 latest.json 发布到对象存储（rclone 凭据只在服务器上），再发到 GitHub Release。
+# 用法：scripts/watch-release.sh "更新说明" [GitHub 上的说明.md]    先用 scripts/watch-sign.sh 签名
 set -e
 cd "$(dirname "$0")/.."
 VC=$(grep '^versionCode=' watch.properties | cut -d= -f2)
@@ -36,4 +36,4 @@ rclone copyto /tmp/legado-watch-latest.json "$DEST/latest.json"
 echo "已发布 $VN ($VC)"
 X
 )'"
-echo "https://mumu.cn-nb2.rains3.com/legado-watch/latest.apk"
+scripts/watch-github-release.sh "${2:-}"

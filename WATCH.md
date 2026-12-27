@@ -83,8 +83,8 @@ scripts/watch-ui.sh tap 设置 s 2 shot a texts             # 点、等、截图
 1. 提高 `watch.properties` 里的版本号，更新本文的「现状」和「版本记录」。
 2. 推到 `watch-` 开头的分支，等 GitHub 构建成功，用 `scripts/watch-sign.sh` 取包，在模拟器里过一遍上面的测试。
 3. 合并并推送 `watch` 分支，等它构建成功后再运行一次 `scripts/watch-sign.sh`。仓库是公开的，提交要用 GitHub 的匿名邮箱，不能带服务器地址和密钥。
-4. `scripts/watch-release.sh "更新说明"` 发布到对象存储，应用内「检查更新」从那里读取。脚本会先核对包名、版本号、签名和大小。
-5. 在 GitHub 建 `v版本号` 的 Release，标签打在 `watch` 分支的提交上，附件名 `wrist-reader-版本号.apk`，必须和对象存储上的是同一个文件。先建草稿，传完再公开。
+4. `scripts/watch-release.sh "更新说明"` 先发布到对象存储，再建 GitHub Release（附件是安装包和 `latest.json`，标签打在当前提交上）。脚本会核对包名、版本号、签名、大小，以及两处是不是同一个文件。
+5. 应用内「检查更新」先读 GitHub Release，连不上才用对象存储（流量有限，只作备用），所以两处都要发。GitHub 那一步失败时单独重跑 `scripts/watch-github-release.sh`。
 6. 从公网把两处都下载一遍，核对 SHA-256；停模拟器，放锁。
 
 ## 现状

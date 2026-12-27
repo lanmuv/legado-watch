@@ -500,7 +500,7 @@ private fun UpdateScreen() = PackageScreen(
     installed = { BuildConfig.VERSION_CODE.toLong() },
     check = WatchUpdater::check,
     head = { item { Hint("当前版本 ${BuildConfig.VERSION_NAME}") } },
-    foot = { item { Hint("也可以在浏览器里下载：\n${WatchUpdater.latestApkUrl}") } },
+    foot = { item { Hint("也可以在浏览器里下载：\n${WatchUpdater.downloadPage}") } },
 )
 
 /** 下载、更新和卸载腕上浏览器：它提供这个应用要用的网页内核，也能单独上网 */

@@ -6,11 +6,12 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
-import io.legado.app.BuildConfig
 import io.legado.app.constant.AppLog
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.http.okHttpClient
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -23,12 +24,46 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-/** 应用内更新：读取对象存储上公开的 latest.json，下载安装包后调起系统安装 */
+/** 应用内更新：读取公开的 latest.json，下载安装包后调起系统安装 */
 object WatchUpdater {
 
+    /**
+     * 版本信息和安装包从哪里取：先用 GitHub Release，取不到再用对象存储（流量有限，只作备用）。
+     * 两边是同一个文件，换来源时下到一半的可以接着下。
+     */
+    internal class Source(repo: String, private val backup: String, private val manifest: String) {
+        private val releases = "https://github.com/$repo/releases"
+
+        /** 给人看的下载页 */
+        val page = "$releases/latest"
+
+        fun manifestUrls() = listOf("$page/download/$manifest", "$backup$manifest?t=${System.currentTimeMillis()}")
+
+        fun apkUrls(versionName: String, apk: String) = listOf("$releases/download/v$versionName/$apk", backup + apk)
+    }
+
+    internal val APP = Source("lanmuv/legado-watch", "https://mumu.cn-nb2.rains3.com/legado-watch/", "latest.json")
+
+    /** 腕上浏览器 */
+    internal val BROWSER = Source("lanmuv/watch-web", "https://mumu.cn-nb2.rains3.com/wristweb/", "web.json")
+
+    /** 依次试每个地址，返回第一个成功的结果；都不行时抛出最后一个错误。取消时不再往下试 */
+    internal suspend fun <T> firstWorking(urls: List<String>, block: suspend (String) -> T): T {
+        for (url in urls.dropLast(1)) {
+            try {
+                return block(url)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+            }
+        }
+        return block(urls.last())
+    }
+
     class Release(
-        /** 安装包所在的目录 */
-        val base: String,
+        /** 安装包的地址，按顺序试 */
+        val urls: List<String>,
         val versionCode: Long,
         val versionName: String,
         val apk: String,
@@ -37,17 +72,16 @@ object WatchUpdater {
         val notes: String,
     )
 
-    val latestApkUrl get() = BuildConfig.WATCH_UPDATE_BASE + "latest.apk"
+    val downloadPage get() = APP.page
 
     /** 腕上浏览器（网页内核）的清单：每种架构一个安装包，取手表优先支持的那个 */
-    suspend fun checkWebEngine(): Release = withContext(IO) {
-        val json = fetchJson(BuildConfig.WATCH_BROWSER_BASE + "web.json")
+    suspend fun checkWebEngine(): Release = fetchManifest(BROWSER) { json ->
         val files = json.getJSONObject("files")
         val abi = Build.SUPPORTED_ABIS.firstOrNull { files.has(it) }
             ?: throw NoStackTraceException("没有适合这块手表处理器的网页内核")
         val file = files.getJSONObject(abi)
         Release(
-            base = BuildConfig.WATCH_BROWSER_BASE,
+            urls = BROWSER.apkUrls(json.getString("versionName"), file.getString("apk")),
             versionCode = json.getLong("versionCode"),
             versionName = json.getString("versionName"),
             apk = file.getString("apk"),
@@ -57,13 +91,15 @@ object WatchUpdater {
         )
     }
 
-    private fun fetchJson(url: String): JSONObject {
-        val request = Request.Builder()
-            .url(url + "?t=${System.currentTimeMillis()}")
-            .build()
-        return okHttpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw NoStackTraceException("读取版本信息失败 HTTP ${response.code}")
-            JSONObject(response.body.string())
+    /** 读取并解析版本信息。内容不对（比如网络登录页）也换下一个来源 */
+    private suspend fun fetchManifest(source: Source, parse: (JSONObject) -> Release): Release = withContext(IO) {
+        firstWorking(source.manifestUrls()) { url ->
+            val call = client.newCall(Request.Builder().url(url).build())
+            call.timeout().timeout(20, TimeUnit.SECONDS)
+            call.execute().use { response ->
+                if (!response.isSuccessful) throw NoStackTraceException("读取版本信息失败 HTTP ${response.code}")
+                parse(JSONObject(response.body.string())).also(::checkRelease)
+            }
         }
     }
 
@@ -73,10 +109,9 @@ object WatchUpdater {
     private val SHA256_HEX = Regex("^[0-9a-fA-F]{64}$")
     private val APK_NAME = Regex("^[A-Za-z0-9._-]+\\.apk$")
 
-    suspend fun check(): Release = withContext(IO) {
-        val json = fetchJson(BuildConfig.WATCH_UPDATE_BASE + "latest.json")
+    suspend fun check(): Release = fetchManifest(APP) { json ->
         Release(
-            base = BuildConfig.WATCH_UPDATE_BASE,
+            urls = APP.apkUrls(json.getString("versionName"), json.getString("apk")),
             versionCode = json.getLong("versionCode"),
             versionName = json.getString("versionName"),
             apk = json.getString("apk"),
@@ -139,7 +174,7 @@ object WatchUpdater {
         // 安装时系统还要复制一份并解开
         val need = release.size * 4 - part.length()
         if (dir.usableSpace < need) throw NoStackTraceException("手表空间不够，先腾出 ${need / 1024 / 1024} MB")
-        fetchAll(downloadUrl(release), part, release.size, onProgress)
+        fetchAll(release.urls, part, release.size, onProgress)
         problem(ctx, part, release, packageName)?.let {
             part.delete()
             throw NoStackTraceException(it)
@@ -153,17 +188,28 @@ object WatchUpdater {
 
     /** 公共客户端限定整个请求 60 秒内完成，手表网速慢时几十兆下不完。断网时连接不会报错，15 秒没数据就重连 */
     private val client by lazy {
-        okHttpClient.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+        okHttpClient.newBuilder().callTimeout(0, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
     }
 
-    /** 把 [url] 下载到 [part]，已有的部分不重复下。连续几次一点都没下到才算失败 */
+    /** 下载到 [part]，已有的部分不重复下。一个地址连续几次一点都没下到，就换 [urls] 里的下一个接着下；后面还有备用地址时早一点放弃 */
     internal suspend fun fetchAll(
-        url: String,
+        urls: List<String>,
         part: File,
         size: Long,
         onProgress: (Int) -> Unit,
         retryDelay: Long = 2_000,
         client: OkHttpClient = this.client,
+    ) = firstWorking(urls) { url -> fetchFrom(url, part, size, onProgress, if (url == urls.last()) 3 else 2, retryDelay, client) }
+
+    private suspend fun fetchFrom(
+        url: String,
+        part: File,
+        size: Long,
+        onProgress: (Int) -> Unit,
+        retries: Int,
+        retryDelay: Long,
+        client: OkHttpClient,
     ) = withContext(IO) {
         var failures = 0
         while (part.length() != size) {
@@ -175,7 +221,7 @@ object WatchUpdater {
             } catch (e: IOException) {
                 ensureActive()
                 failures = if (part.length() > before) 1 else failures + 1
-                if (failures > 3) throw NoStackTraceException("网络断开了，已下载的部分会保留，再点一次继续")
+                if (failures > retries) throw NoStackTraceException("网络断开了，已下载的部分会保留，再点一次继续")
                 delay(retryDelay * failures)
             }
         }
@@ -253,5 +299,6 @@ object WatchUpdater {
         return true
     }
 
-    fun downloadUrl(release: Release) = release.base + release.apk
+    /** 给手机扫码用的，只给 GitHub 的 */
+    fun downloadUrl(release: Release) = release.urls.first()
 }
