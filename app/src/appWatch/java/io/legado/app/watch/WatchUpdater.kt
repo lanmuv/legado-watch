@@ -200,7 +200,15 @@ object WatchUpdater {
         onProgress: (Int) -> Unit,
         retryDelay: Long = 2_000,
         client: OkHttpClient = this.client,
-    ) = firstWorking(urls) { url -> fetchFrom(url, part, size, onProgress, if (url == urls.last()) 3 else 2, retryDelay, client) }
+    ) = firstWorking(urls) { url ->
+        if (url == urls.last()) {
+            fetchFrom(url, part, size, onProgress, 3, retryDelay, client)
+        } else {
+            // GitHub 的下载服务器有 4 个 IP，连不上时每个都要等满超时，等 10 秒就太久了
+            val impatient = client.newBuilder().connectTimeout(4, TimeUnit.SECONDS).build()
+            fetchFrom(url, part, size, onProgress, 1, retryDelay, impatient)
+        }
+    }
 
     private suspend fun fetchFrom(
         url: String,
