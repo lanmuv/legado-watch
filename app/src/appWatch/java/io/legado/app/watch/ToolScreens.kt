@@ -478,6 +478,14 @@ fun SettingsScreen() {
         item {
             ItemCard("检查更新", "当前 ${BuildConfig.VERSION_NAME}") { overlays.push { UpdateScreen() } }
         }
+        item {
+            version
+            ToggleCard("有新版时提示", WatchPrefs.updateReminder(activity), "每天最多查一次") {
+                WatchPrefs.setUpdateReminder(activity, it)
+                version++
+            }
+        }
+        item { ItemCard("关于") { overlays.push { AboutScreen() } } }
         item { Hint("基于 Legado Max，GPL-3.0 开源\ngithub.com/lanmuv/legado-watch") }
     }
 }
@@ -494,7 +502,7 @@ internal fun FindScreen() {
 }
 
 @Composable
-private fun UpdateScreen() = PackageScreen(
+internal fun UpdateScreen() = PackageScreen(
     title = "检查更新",
     packageName = BuildConfig.APPLICATION_ID,
     installed = { BuildConfig.VERSION_CODE.toLong() },

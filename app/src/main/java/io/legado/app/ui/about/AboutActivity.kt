@@ -41,6 +41,7 @@ import io.legado.app.ui.widget.components.AppPageTopBar
 import io.legado.app.ui.widget.components.AppScaffold
 import io.legado.app.utils.openUrl
 import io.legado.app.utils.share
+import io.legado.app.watch.WatchMode
 
 class AboutActivity : BaseComposeActivity() {
 
@@ -100,7 +101,8 @@ private fun AboutScreen(
                     .padding(innerPadding)
                     .navigationBarsPadding()
             ) {
-                AboutHeader(
+                // 手表上这段说明会占满屏幕，下面的列表就看不到了
+                if (!WatchMode.enabled) AboutHeader(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 6.dp, vertical = 6.dp)

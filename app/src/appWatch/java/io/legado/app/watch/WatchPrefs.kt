@@ -21,6 +21,9 @@ object WatchPrefs {
     private const val RESUME_READING = "watchResumeReading"
     private const val WEB_IN_BROWSER = "watchWebInBrowser"
     private const val BIG_TEXT = "watchBigText"
+    private const val UPDATE_REMINDER = "watchUpdateReminder"
+    private const val UPDATE_CHECKED = "watchUpdateChecked"
+    private const val UPDATE_SEEN = "watchUpdateSeen"
     private const val KNOWS_LONG_PRESS = "watchKnowsLongPress"
 
     private var bigTextState: MutableState<Boolean>? = null
@@ -34,6 +37,18 @@ object WatchPrefs {
 
     private fun bigTextState(ctx: Context) =
         bigTextState ?: mutableStateOf(ctx.getPrefBoolean(BIG_TEXT, false)).also { bigTextState = it }
+
+    /** 有新版时提示 */
+    fun updateReminder(ctx: Context): Boolean = ctx.getPrefBoolean(UPDATE_REMINDER, true)
+    fun setUpdateReminder(ctx: Context, value: Boolean) = ctx.putPrefBoolean(UPDATE_REMINDER, value)
+
+    /** 上次自动检查更新的时间 */
+    fun updateChecked(ctx: Context): Long = ctx.getPrefLong(UPDATE_CHECKED, 0)
+    fun setUpdateChecked(ctx: Context, value: Long) = ctx.putPrefLong(UPDATE_CHECKED, value)
+
+    /** 已经提示过的版本号，同一个版本只提示一次 */
+    fun updateSeen(ctx: Context): Long = ctx.getPrefLong(UPDATE_SEEN, 0)
+    fun setUpdateSeen(ctx: Context, value: Long) = ctx.putPrefLong(UPDATE_SEEN, value)
 
     /** 在书架上长按过书，不用再提示 */
     fun knowsLongPress(ctx: Context): Boolean = ctx.getPrefBoolean(KNOWS_LONG_PRESS, false)

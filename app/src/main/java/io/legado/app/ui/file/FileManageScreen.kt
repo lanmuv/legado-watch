@@ -32,6 +32,7 @@ import io.legado.app.ui.widget.components.navigationBarBottomInset
 import androidx.compose.foundation.layout.navigationBarsPadding
 import io.legado.app.ui.widget.components.AppSearchBar
 import io.legado.app.ui.widget.components.dialog.AppConfirmDialog
+import io.legado.app.watch.WatchMode
 
 /**
  * 文件管理主界面 (Compose 版本)
@@ -101,8 +102,8 @@ fun FileManageScreen(
                         )
                     }
                 }
-                // 搜索栏
-                AppSearchBar(
+                // 搜索栏；手表屏幕小，标题加搜索栏会占掉一半，列表都看不到几行
+                if (!WatchMode.enabled) AppSearchBar(
                     query = searchQuery,
                     onQueryChange = { viewModel.updateSearchQuery(it) },
                     hint = "${stringResource(R.string.screen)} • ${stringResource(R.string.file_manage)}",

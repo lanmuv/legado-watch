@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import io.legado.app.BuildConfig
 import io.legado.app.constant.AppLog
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.http.okHttpClient
@@ -120,6 +121,25 @@ object WatchUpdater {
             notes = json.optString("notes"),
         )
     }
+
+    /** 自动检查：每天最多查一次，同一个版本只提示一次。没有要提示的返回 null；连不上网不报错，下次打开再查 */
+    suspend fun reminder(ctx: Context): Release? {
+        val now = System.currentTimeMillis()
+        if (!WatchPrefs.updateReminder(ctx) || !dueForCheck(WatchPrefs.updateChecked(ctx), now)) return null
+        val release = try {
+            check()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return null
+        }
+        WatchPrefs.setUpdateChecked(ctx, now)
+        if (release.versionCode <= BuildConfig.VERSION_CODE || release.versionCode <= WatchPrefs.updateSeen(ctx)) return null
+        return release
+    }
+
+    /** 手表的时间被往回调过时，[last] 会在将来，也要查 */
+    internal fun dueForCheck(last: Long, now: Long) = now - last !in 0 until TimeUnit.DAYS.toMillis(1)
 
     /** 每个应用的安装包各放一个文件夹，更新其中一个时不会删掉另一个下到一半的 */
     internal fun folder(cache: File, packageName: String) = File(File(cache, DIR), packageName)

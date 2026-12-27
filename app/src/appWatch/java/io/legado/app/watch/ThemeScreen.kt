@@ -130,14 +130,21 @@ private val ACCENTS = listOf(
     "白" to 0xFFE6E1DC.toInt(),
 )
 
-internal fun themeName(context: Context): String {
-    val current = ThemeConfig.getDurConfig(context)
-    val name = current.themeName.ifBlank { if (AppConfig.isNightTheme) "深色" else "浅色" }
-    if (allThemes().none { sameTheme(it, current) && recolored(it, current) }) return name
-    // 单独换过强调色，只写主题名会对不上，比如名字是「腕上橙」、界面却是蓝的
+internal fun themeName(context: Context): String = themeLabel(ThemeConfig.getDurConfig(context), allThemes())
+
+/**
+ * 正在用的主题怎么称呼。自带的主题跟着强调色叫「腕上橙」「腕上蓝」；
+ * 其他主题单独换过强调色时把颜色写在后面，否则名字和界面对不上。
+ */
+internal fun themeLabel(current: ThemeConfig.Config, themes: List<ThemeConfig.Config>): String {
     val accent = ACCENTS.find { Color(it.second) == opaque(current.accentColor) }?.first
+    if (isWatchTheme(current)) return accent?.let { "腕上$it" } ?: "腕上自选色"
+    val name = current.themeName.ifBlank { if (current.isNightTheme) "深色" else "浅色" }
+    if (themes.none { sameTheme(it, current) && recolored(it, current) }) return name
     return "$name · ${accent ?: "已改色"}"
 }
+
+private fun isWatchTheme(theme: ThemeConfig.Config) = sameTheme(theme, WATCH_THEME)
 
 private fun allThemes() = listOf(WATCH_THEME) + ThemeConfig.configList.filter { it.themeName != WATCH_THEME_NAME }
 
@@ -178,8 +185,10 @@ internal fun ThemeScreen() {
             item { SectionTitle(title) }
             list.forEach { theme ->
                 item {
-                    ThemeCard(theme, current.takeIf { sameTheme(it, theme) }) {
-                        ThemeConfig.applyConfig(activity, theme)
+                    val used = current.takeIf { sameTheme(it, theme) }
+                    ThemeCard(theme, used) {
+                        // 自带主题的强调色就是在上面选的，再点一下不改回橙色
+                        ThemeConfig.applyConfig(activity, if (used != null && isWatchTheme(used)) theme.copy(accentColor = used.accentColor) else theme)
                     }
                 }
             }
@@ -231,14 +240,14 @@ private fun ThemeCard(theme: ThemeConfig.Config, current: ThemeConfig.Config?, o
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                theme.themeName,
+                if (current != null && isWatchTheme(current)) themeLabel(current, emptyList()) else theme.themeName,
                 color = palette.text,
                 fontSize = 14.sp,
                 lineHeight = 18.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (current != null && recolored(theme, current)) {
+            if (current != null && !isWatchTheme(current) && recolored(theme, current)) {
                 Text("换过颜色，点一下还原", color = palette.dim, fontSize = 11.sp, lineHeight = 14.sp)
             }
         }

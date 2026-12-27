@@ -49,7 +49,6 @@ import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.storage.RestorePolicy
 import io.legado.app.help.storage.BackupResult
 import io.legado.app.model.ReadAloud
-import io.legado.app.ui.about.AboutActivity
 import io.legado.app.ui.autoTask.AutoTaskActivity
 import io.legado.app.ui.book.cache.CacheActivity
 import io.legado.app.ui.book.explore.ExploreShowViewModel
@@ -63,7 +62,6 @@ import io.legado.app.ui.config.ConfigTag
 import io.legado.app.ui.config.ConfigViewModel
 import io.legado.app.ui.dict.rule.DictRuleActivity
 import io.legado.app.ui.download.DownloadManageActivity
-import io.legado.app.ui.file.FileManageActivity
 import io.legado.app.ui.main.MainActivity
 import io.legado.app.ui.main.explore.compose.ExploreKindsController
 import io.legado.app.ui.main.explore.compose.ExploreKindsState
@@ -728,9 +726,9 @@ internal fun MoreScreen() {
         item { ItemCard("其他设置") { activity.openConfig(ConfigTag.OTHER_CONFIG) } }
         item { ItemCard("封面") { activity.openConfig(ConfigTag.COVER_CONFIG) } }
         item { ItemCard("精准管理") { activity.openConfig(ConfigTag.PRECISE_MANAGE) } }
-        item { ItemCard("文件管理") { activity.open<FileManageActivity>() } }
+        item { ItemCard("文件管理") { overlays.push { FilesScreen() } } }
         item { ItemCard("运行日志") { overlays.push { LogScreen() } } }
-        item { ItemCard("关于 Legado Max") { activity.open<AboutActivity>() } }
+        item { ItemCard("关于") { overlays.push { AboutScreen() } } }
         item { ItemCard("手机版主界面") { activity.open<MainActivity>() } }
     }
 }
