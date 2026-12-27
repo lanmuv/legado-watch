@@ -36,6 +36,7 @@ class H(http.server.BaseHTTPRequestHandler):
         k=q.get('q',[''])[0]
         if p.path in ('/search','/search2','/search3') and k[:1]=='n' or p.path in ('/search','/search2') and k[:1]=='f': return self.out(HTML%('搜索','没有'))
         if p.path=='/api/comments': return self.out(json.dumps({'list':['第一条段评','第二条段评 '+q.get('p',[''])[0]]},ensure_ascii=False),'application/json')
+        if p.path=='/slow': time.sleep(2.5); return self.out('ok')
         if p.path=='/rv.js': return self.out('window.late=1','text/javascript')
         if p.path=='/book2': return self.out(HTML%('书','<h1>段评测试书</h1><ul>'+''.join('<li><a href=/text2?n=%d>第%d章 段评</a></li>'%(i,i) for i in range(1,4))+'</ul>'))
         if p.path=='/search2': return self.out(HTML%('搜','<div class=item><a href=/book2>段评测试书</a><i>作者乙</i></div>'))

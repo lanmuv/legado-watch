@@ -19,6 +19,8 @@ data class WebPage(
     val scripts: Boolean = true,
     /** 要不要网页源码。取源码要在应用之间传几兆数据，不用就别取 */
     val needBody: Boolean = true,
+    /** 从底部弹出，上面还看得到正文。腕上浏览器 1.5 起才有，旧版照旧占满屏幕 */
+    val sheet: Boolean = false,
 ) {
     val userAgent: String
         get() = headers.entries.firstOrNull { it.key.equals(AppConst.UA_NAME, true) }?.value ?: AppConfig.userAgent

@@ -257,6 +257,7 @@ internal object WebEngine {
         putStringArrayList(CLEAR_COOKIES, ArrayList(cleared))
         putBoolean(SCRIPTS, page.scripts)
         putBoolean(NEED_BODY, page.needBody)
+        putBoolean(SHEET, page.sheet)
     }
 
     /** 网页源码可能有几兆，超过进程间一次能传的大小，所以放进共享内存 */
@@ -313,6 +314,7 @@ internal object WebEngine {
     private const val JS = "js"
     private const val SCRIPTS = "scripts"
     private const val NEED_BODY = "needBody"
+    private const val SHEET = "sheet"
     private const val DELAY = "delay"
     private const val SOURCE_REGEX = "sourceRegex"
     private const val OVERRIDE_REGEX = "overrideRegex"

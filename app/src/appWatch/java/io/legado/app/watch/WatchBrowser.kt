@@ -12,15 +12,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,7 +39,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -77,7 +85,7 @@ import java.util.concurrent.TimeUnit
  * 另有三种用法：带 loginKey 是书源的网页登录，点完成后保存 Cookie；带 rss 是订阅文章，参数与 ReadRssActivity 相同；
  * 带 dialog 是书源脚本弹出的网页（段评等），参数与 BottomWebViewDialog 相同。
  */
-class WatchBrowserActivity : AppCompatActivity() {
+open class WatchBrowserActivity : AppCompatActivity() {
 
     private val overlays = Overlays()
     private val origin get() = intent.getStringExtra("sourceOrigin").orEmpty()
@@ -111,6 +119,10 @@ class WatchBrowserActivity : AppCompatActivity() {
             return
         }
         intent.restoreLargeTexts()
+        if (isDialog && !claimDialog()) {
+            finish()
+            return
+        }
         if (awaiting && !SourceVerificationHelp.onWatchPageOpened(request)) {
             toastOnUi("书源已经不再等这个网页，请重新操作")
             finish()
@@ -119,16 +131,45 @@ class WatchBrowserActivity : AppCompatActivity() {
         heading = intent.getStringExtra("title")?.ifBlank { null } ?: if (isDialog) "书源网页" else "打开网页"
         setContent {
             WatchTheme {
-                Box(Modifier.fillMaxSize().background(WColors.background)) {
+                // 弹窗在打开前要透出下面的正文，底色由 Screen 按情况画
+                val background = if (isDialog) Color.Transparent else WColors.background
+                Box(Modifier.fillMaxSize().background(background)) {
                     OverlayHost(overlays) {
-                        SwipeToClose(enabled = overlays.isEmpty, onClose = ::finish) { Screen() }
+                        SwipeToClose(enabled = overlays.isEmpty, background = background, onClose = ::finish) { Screen() }
                     }
                 }
             }
         }
     }
 
+    /** 浏览器的弹窗盖上来以后，这里的占位就收起来，否则那边关掉时会再露一下 */
+    private var covered by mutableStateOf(false)
+    private var launched = false
+    private val cover = Runnable { covered = true }
+
+    override fun onPause() {
+        super.onPause()
+        if (launched) window.decorView.postDelayed(cover, COVER_AFTER)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (launched) covered = true
+    }
+
+    /** 连点几下段评，脚本会要求打开好几次同一个网页，只留第一个，否则关掉一个又弹出一个。网页里再弹的可以叠上去 */
+    private fun claimDialog(): Boolean {
+        val url = intent.getStringExtra("url").orEmpty()
+        val html = intent.getStringExtra("html")
+        val nested = intent.getBooleanExtra("nested", false)
+        if (dialogs.values.any { (shownUrl, shownHtml) -> shownUrl == url && (!nested || shownHtml == html.hashCode()) }) return false
+        dialogs[this] = url to html.hashCode()
+        return true
+    }
+
     override fun onDestroy() {
+        dialogs.remove(this)
+        window.decorView.removeCallbacks(cover)
         bridge?.stop()
         servers.forEach { it.stop() }
         super.onDestroy()
@@ -301,7 +342,9 @@ class WatchBrowserActivity : AppCompatActivity() {
             title = heading,
             scripts = target.scripts,
             needBody = awaiting && !refetch,
+            sheet = isDialog,
         )
+        launched = true
         val result = WebEngine.browse(this, page)
         if (result == null) {
             // 看完退出就直接回去；书源在等结果时留在这一页，还可以换手机操作
@@ -368,6 +411,7 @@ class WatchBrowserActivity : AppCompatActivity() {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    launched = false
                     error = e.localizedMessage ?: "网页打不开"
                 } finally {
                     opening = false
@@ -380,6 +424,13 @@ class WatchBrowserActivity : AppCompatActivity() {
             value = ready
             // 能用浏览器就直接打开。设置网页在手机上改更方便，默认留给用户选，由 SettingsPage 处理
             if (byBrowser && !ready.isSettings && ready.error == null) open(ready)
+        }
+        if (isDialog) {
+            if (byBrowser && error.isEmpty() && target?.error == null) {
+                KeepScreenOn()
+                return SheetPlaceholder(shown = !covered, onClose = ::finish)
+            }
+            Box(Modifier.fillMaxSize().background(WColors.background))
         }
         Page(heading) {
             val current = target
@@ -554,6 +605,40 @@ class WatchBrowserActivity : AppCompatActivity() {
                 }
             }
             if (sharing) ItemCard("停止连接", titleColor = WColors.dim) { sharing = false }
+        }
+    }
+}
+
+/** 书源脚本弹出的网页（段评等）：盖在正文上的弹窗，和手机版一样。只有窗口是透明的，其余相同 */
+class WatchDialogActivity : WatchBrowserActivity()
+
+/** 正开着的弹窗和它们的网址、网页内容。只在主线程用 */
+private val dialogs = HashMap<WatchBrowserActivity, Pair<String, Int>>()
+
+/** 从交给浏览器到它画出弹窗，慢的手表要一秒左右 */
+private const val COVER_AFTER = 1_500L
+
+/** 浏览器画出弹窗之前的占位，大小、底色和腕上浏览器的 SheetActivity 一样，换过去时看不出接缝 */
+@Composable
+private fun SheetPlaceholder(shown: Boolean, onClose: () -> Unit) {
+    var risen by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { risen = true }
+    val lowered by animateFloatAsState(if (risen) 0f else 1f, tween(220), label = "sheet")
+    if (!shown) return
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxWidth().weight(0.18f).pointerInput(Unit) { detectTapGestures { onClose() } })
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(0.82f)
+                .graphicsLayer { translationY = size.height * lowered }
+                .background(Color(0xFF1C1B20), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.padding(top = 6.dp).size(32.dp, 4.dp).background(Color(0xFF5C5B66), RoundedCornerShape(2.dp)))
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Text("正在打开…", color = Color(0xFFB9B8C0), fontSize = 13.sp)
+            }
         }
     }
 }

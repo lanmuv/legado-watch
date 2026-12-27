@@ -1888,7 +1888,7 @@ class ReadBookActivity :
             val urlOptionMap = GSON.fromJsonObject<Map<String, String>>(urlOptionStr).getOrNull()
             val click = urlOptionMap?.get("click")
             if (click != null) {
-                Coroutine.async(lifecycleScope, IO) {
+                runImageScript(src) { Coroutine.async(lifecycleScope, IO) {
                     val source = ReadBook.bookSource ?: return@async
                     val java = SourceLoginJsExtensions(this@ReadBookActivity, source, BookType.text)
                     val book = ReadBook.book ?: return@async
@@ -1898,11 +1898,11 @@ class ReadBookActivity :
                     }
                 }.onError {
                     AppLog.put("执行图片链接click键值出错\n${it.localizedMessage}", it, true)
-                }
+                } }
                 return true
             }
             val jsStr = urlOptionMap?.get("js") ?: return false
-            Coroutine.async(lifecycleScope, IO) {
+            runImageScript(src) { Coroutine.async(lifecycleScope, IO) {
                 val source = ReadBook.bookSource ?: return@async
                 val book = ReadBook.book ?: return@async
                 val chapter = appDb.bookChapterDao.getChapter(book.bookUrl, ReadBook.durChapterIndex) ?: throw Exception("no find chapter")
@@ -1915,14 +1915,14 @@ class ReadBookActivity :
                 }
             }.onError {
                 AppLog.put("执行图片链接js键值出错\n${it.localizedMessage}", it, true)
-            }
+            } }
             return true
         }
         return false
     }
 
     override fun clickImg(click: String, src: String) {
-        Coroutine.async(lifecycleScope, IO) {
+        runImageScript(src) { Coroutine.async(lifecycleScope, IO) {
             val source = ReadBook.bookSource ?: return@async
             val java = SourceLoginJsExtensions(this@ReadBookActivity, source, BookType.text)
             val book = ReadBook.book ?: return@async
@@ -1932,6 +1932,31 @@ class ReadBookActivity :
             }
         }.onError {
             AppLog.put("执行图片链接click键值出错\n${it.localizedMessage}", it, true)
+        } }
+    }
+
+    private var imageScript: Pair<String, Coroutine<*>>? = null
+
+    /**
+     * 段评等图片的脚本常要联网几秒。手表上没有动静时很容易多点几下，每一下都会弹出一个网页，
+     * 所以同一张图片的脚本没跑完就不再执行；改点别的图片，前一个作废。
+     */
+    private fun runImageScript(src: String, start: () -> Coroutine<*>) {
+        if (!WatchMode.enabled) {
+            start()
+            return
+        }
+        imageScript?.let { (running, script) ->
+            if (script.isActive) {
+                if (running == src) return
+                script.cancel()
+            }
+        }
+        val script = start()
+        imageScript = src to script
+        lifecycleScope.launch {
+            delay(600)
+            if (script.isActive) toastOnUi("正在打开…")
         }
     }
 

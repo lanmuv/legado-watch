@@ -102,7 +102,11 @@ object WatchReaderUi : WatchUi {
     override fun openWebPage(context: Context, url: String, config: Intent.() -> Unit): Boolean {
         // 有网页组件时普通网址照常打开；书源的设置页在圆屏上难点，先让用户选
         if (WatchMode.hasWebView(context) && !url.startsWith("data:", true) && !prefersBrowser(context)) return false
-        val intent = Intent(context, WatchBrowserActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply(config)
+        return start(context, Intent(context, WatchBrowserActivity::class.java).apply(config))
+    }
+
+    private fun start(context: Context, intent: Intent): Boolean {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { context.startActivity(intent.stashLargeTexts()) }.onFailure {
             val reason = "网页打不开：${it.localizedMessage}"
             // 书源的脚本在等结果，要让它马上知道
@@ -121,8 +125,9 @@ object WatchReaderUi : WatchUi {
         preloadJs: String?,
         title: String?,
     ) {
-        openWebPage(context, "data:") {
+        val intent = Intent(context, WatchDialogActivity::class.java).apply {
             putExtra("dialog", true)
+            putExtra("nested", context is WatchBrowserActivity)
             putExtra("sourceOrigin", sourceKey)
             putExtra("bookType", bookType)
             putExtra("url", url)
@@ -130,6 +135,7 @@ object WatchReaderUi : WatchUi {
             putExtra("preloadJs", preloadJs)
             putExtra("title", title)
         }
+        start(context, intent)
     }
 
     override fun prefersBrowser(context: Context) = WatchPrefs.webInBrowser(context) && WebEngine.isReady()

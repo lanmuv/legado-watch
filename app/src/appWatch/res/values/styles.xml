@@ -6,4 +6,12 @@
         <!-- 右滑返回由界面自己处理，避免和左右翻页冲突 -->
         <item name="android:windowSwipeToDismiss">false</item>
     </style>
+    <!-- 弹窗：透出下面的正文并压暗。升起的动画由界面自己画，系统的切换动画会让占位和浏览器的弹窗错开 -->
+    <style name="WatchDialogTheme" parent="WatchTheme">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.5</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

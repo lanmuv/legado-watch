@@ -50,6 +50,13 @@
             android:exported="false"
             android:theme="@style/WatchTheme" />
 
+        <!-- 段评等书源弹出的网页：盖在正文上的弹窗 -->
+        <activity
+            android:name=".watch.WatchDialogActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboard|keyboardHidden|density|fontScale|locale"
+            android:exported="false"
+            android:theme="@style/WatchDialogTheme" />
+
         <!-- 书源的图片验证码 -->
         <activity
             android:name=".watch.WatchCaptchaActivity"
