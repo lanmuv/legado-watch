@@ -130,8 +130,22 @@ private val ACCENTS = listOf(
     "白" to 0xFFE6E1DC.toInt(),
 )
 
-internal fun themeName(context: Context): String =
-    ThemeConfig.getDurConfig(context).themeName.ifBlank { if (AppConfig.isNightTheme) "深色" else "浅色" }
+internal fun themeName(context: Context): String {
+    val current = ThemeConfig.getDurConfig(context)
+    val name = current.themeName.ifBlank { if (AppConfig.isNightTheme) "深色" else "浅色" }
+    if (allThemes().none { sameTheme(it, current) && recolored(it, current) }) return name
+    // 单独换过强调色，只写主题名会对不上，比如名字是「腕上橙」、界面却是蓝的
+    val accent = ACCENTS.find { Color(it.second) == opaque(current.accentColor) }?.first
+    return "$name · ${accent ?: "已改色"}"
+}
+
+private fun allThemes() = listOf(WATCH_THEME) + ThemeConfig.configList.filter { it.themeName != WATCH_THEME_NAME }
+
+private fun sameTheme(a: ThemeConfig.Config, b: ThemeConfig.Config) = a.themeName == b.themeName && a.isNightTheme == b.isNightTheme
+
+/** 用着 [theme]，但强调色已经单独换过 */
+internal fun recolored(theme: ThemeConfig.Config, current: ThemeConfig.Config): Boolean =
+    runCatching { opaque(theme.accentColor) != opaque(current.accentColor) }.getOrDefault(false)
 
 /** 选主题。手表界面和手机版页面用的是同一套主题，在这里换，两边一起变 */
 @Composable
@@ -142,8 +156,7 @@ internal fun ThemeScreen() {
     val current = remember(version) { ThemeConfig.getDurConfig(activity) }
     val accent = remember(version) { ThemeStore.accentColor(activity) }
     val themes = remember(version) {
-        (listOf(WATCH_THEME) + ThemeConfig.configList.filter { it.themeName != WATCH_THEME_NAME })
-            .partition { it.isNightTheme }
+        allThemes().partition { it.isNightTheme }
     }
     Page("主题") {
         item { SectionTitle("强调色") }
@@ -165,7 +178,7 @@ internal fun ThemeScreen() {
             item { SectionTitle(title) }
             list.forEach { theme ->
                 item {
-                    ThemeCard(theme, current.themeName == theme.themeName && current.isNightTheme == theme.isNightTheme) {
+                    ThemeCard(theme, current.takeIf { sameTheme(it, theme) }) {
                         ThemeConfig.applyConfig(activity, theme)
                     }
                 }
@@ -194,11 +207,13 @@ private fun AccentDot(name: String, color: Color, selected: Boolean, onClick: ()
 }
 
 @Composable
-private fun ThemeCard(theme: ThemeConfig.Config, selected: Boolean, onClick: () -> Unit) {
-    val palette = remember(theme) {
-        runCatching { WatchPalette(opaque(theme.backgroundColor), opaque(theme.accentColor)) }.getOrNull()
+private fun ThemeCard(theme: ThemeConfig.Config, current: ThemeConfig.Config?, onClick: () -> Unit) {
+    val selected = current != null
+    // 卡片直接用这个主题的颜色画，选之前就能看到效果；正在用的按现在的颜色画，强调色可能单独换过
+    val shown = current ?: theme
+    val palette = remember(shown) {
+        runCatching { WatchPalette(opaque(shown.backgroundColor), opaque(shown.accentColor)) }.getOrNull()
     } ?: return
-    // 卡片直接用这个主题的颜色画，选之前就能看到效果
     Row(
         Modifier
             .fillMaxWidth()
@@ -214,15 +229,19 @@ private fun ThemeCard(theme: ThemeConfig.Config, selected: Boolean, onClick: () 
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            theme.themeName,
-            Modifier.weight(1f),
-            color = palette.text,
-            fontSize = 14.sp,
-            lineHeight = 18.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                theme.themeName,
+                color = palette.text,
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (current != null && recolored(theme, current)) {
+                Text("换过颜色，点一下还原", color = palette.dim, fontSize = 11.sp, lineHeight = 14.sp)
+            }
+        }
         if (selected) Text("使用中", Modifier.padding(horizontal = 6.dp), color = palette.accent, fontSize = 11.sp, maxLines = 1)
         Box(Modifier.size(16.dp).clip(CircleShape).background(palette.accent))
     }
