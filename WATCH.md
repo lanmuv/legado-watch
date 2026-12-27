@@ -38,10 +38,10 @@ Rhino 的 `Context` 和 `ScriptRuntime` 静态初始化互相依赖，两个线�
 
 ## 构建
 
-推送到 `watch` 或 `watch-*` 分支，GitHub Actions（`.github/workflows/watch.yml`）会同时跑单元测试和打混淆过的正式包，约十分钟，不占自己的机器。结果用 `gh run list -R lanmuv/legado-watch` 看。GitHub 上打的包没有签名，装不了：密钥只在作者的服务器上，由脚本取回来签：
+推送到 `watch` 或 `watch-*` 分支，GitHub Actions（`.github/workflows/watch.yml`）会同时跑单元测试和打混淆过的正式包，约十分钟，不占自己的机器。结果用 `gh run list -R lanmuv/legado-watch` 看。`watch` 分支的包还会签名，产物 `signed` 能直接安装；签名密钥放在只有 `watch` 能用的 `release` 环境里，其他分支的包没有签名，装不了。测试和发布前用脚本把包取到服务器上：
 
 ```sh
-scripts/watch-sign.sh                                     # 当前提交构建成功后执行，签好的包在服务器 /root/legado-watch-out/
+scripts/watch-sign.sh                                     # 当前提交构建成功后执行；不是 watch 分支的包在服务器上签。放在服务器 /root/legado-watch-out/
 ```
 
 在自己的电脑上，配好签名参数后运行 `./gradlew :app:assembleAppWatchRelease`；不签名加 `-Punsigned`，只看界面加 `-PwatchFast`（不混淆，不能发布）。
@@ -55,7 +55,7 @@ scripts/watch-lock.sh take                                # 先拿锁，用完 f
 scripts/watch-emulator.sh start                           # 圆屏模拟器，用完 stop
 ```
 
-版本号在 `watch.properties`，每次发布两个数都要加。签名密钥只在服务器 `/root/legado-watch-signing`，丢失后无法覆盖安装升级，请自行备份。
+版本号在 `watch.properties`，每次发布两个数都要加。签名密钥存了两份：服务器 `/root/legado-watch-signing`，和 GitHub 的 `release` 环境（只有主分支的签名任务能读，存进去就看不到原文）。丢失后无法覆盖安装升级，请自行备份。
 
 ## 测试
 
@@ -81,15 +81,15 @@ scripts/watch-ui.sh tap 设置 s 2 shot a texts             # 点、等、截图
 ## 发布
 
 1. 提高 `watch.properties` 里的版本号，更新本文的「现状」和「版本记录」。
-2. 推到 `watch-` 开头的分支，等 GitHub 构建成功，用 `scripts/watch-sign.sh` 签名，在模拟器里过一遍上面的测试。
-3. 合并并推送 `watch` 分支，对这个提交重新签名。仓库是公开的，提交要用 GitHub 的匿名邮箱，不能带服务器地址和密钥。
+2. 推到 `watch-` 开头的分支，等 GitHub 构建成功，用 `scripts/watch-sign.sh` 取包，在模拟器里过一遍上面的测试。
+3. 合并并推送 `watch` 分支，等它构建成功后再运行一次 `scripts/watch-sign.sh`。仓库是公开的，提交要用 GitHub 的匿名邮箱，不能带服务器地址和密钥。
 4. `scripts/watch-release.sh "更新说明"` 发布到对象存储，应用内「检查更新」从那里读取。脚本会先核对包名、版本号、签名和大小。
 5. 在 GitHub 建 `v版本号` 的 Release，标签打在 `watch` 分支的提交上，附件名 `wrist-reader-版本号.apk`，必须和对象存储上的是同一个文件。先建草稿，传完再公开。
 6. 从公网把两处都下载一遍，核对 SHA-256；停模拟器，放锁。
 
 ## 现状
 
-- 线上：腕上阅读 0.1.7；腕上浏览器见 [watch-web](https://github.com/lanmuv/watch-web)。
+- 线上：腕上阅读 0.1.8；腕上浏览器见 [watch-web](https://github.com/lanmuv/watch-web)。
 - 都只在 466×466 的 Android 11 模拟器上测过，真实手表还没有验证，尤其是腕上浏览器的 arm 版、打开网页的速度，以及弹窗侧滑重影（0.1.4 改过，模拟器上没有重现过原来的弹窗重影）。
 - 还是手机版样式的页面都列在「设置 → 更多功能」，能用但不精致。其中「手机版主界面」的底栏是半透明的，会和书架内容叠在一起。
 - 从手机恢复备份后，手表会用上手机的主题，可以在「设置 → 主题」改回「腕上橙」。

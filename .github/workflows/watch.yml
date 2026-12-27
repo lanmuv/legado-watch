@@ -1,6 +1,6 @@
 name: 手表版构建
 
-# 跑手表版的单元测试并打正式包。安装包没有签名：密钥只在作者手里，签名由 scripts/watch-release.sh 完成
+# 跑手表版的单元测试并打正式包；主分支 watch 上再签名，产物 signed 能直接安装
 on:
   push:
     branches: ['watch', 'watch-*']
@@ -55,4 +55,43 @@ jobs:
           path: app/build/outputs/apk/appWatch/release/*.apk
           if-no-files-found: error
           retention-days: 14
+          compression-level: 0
+
+  # 只给主分支签名。密钥放在只有主分支能用的 release 环境里，别的分支和 PR 都拿不到；
+  # 这个任务只用 Android 自带的签名工具，不执行仓库里的代码和第三方插件
+  sign:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/watch'
+    needs: [test, apk]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: apk
+          path: in
+      - name: 签名并核对证书
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          CERT: d3129869b4fbf18d8d4c5041c37cd0c5e997d32e6b67815541abe017145a0bc1
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | grep -E '/[0-9.]+$' | sort -V | tail -1)
+          KS=$RUNNER_TEMP/release.jks
+          trap 'rm -f "$KS"' EXIT
+          (umask 077; printf %s "$KEYSTORE_BASE64" | base64 -d > "$KS")
+          mkdir out
+          "$BT/apksigner" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --v4-signing-enabled false --out "out/wrist-reader.apk" "$(find in -name '*.apk')"
+          "$BT/apksigner" verify --print-certs "out/wrist-reader.apk" > certs.txt
+          grep -F "$CERT" certs.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed
+          path: out/*.apk
+          if-no-files-found: error
+          retention-days: 30
           compression-level: 0
