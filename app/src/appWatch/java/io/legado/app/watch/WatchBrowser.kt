@@ -20,6 +20,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -636,9 +638,11 @@ private fun SheetPlaceholder(shown: Boolean, onClose: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(Modifier.padding(top = 6.dp).size(32.dp, 4.dp).background(Color(0xFF5C5B66), RoundedCornerShape(2.dp)))
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                Text("正在打开…", color = Color(0xFFB9B8C0), fontSize = 13.sp)
+            Box(Modifier.fillMaxWidth().weight(1f).padding(top = 6.dp), contentAlignment = Alignment.Center) {
+                Text("正在打开…", color = Color.White, fontSize = 13.sp)
             }
+            // 那边底部有一排按钮，占屏幕的 15%
+            Spacer(Modifier.fillMaxHeight(0.15f / 0.82f))
         }
     }
 }

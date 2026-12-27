@@ -3,7 +3,7 @@
 # /verify 点按钮后种 Cookie；/feed 搜 fail 时返回 500；/search2 /book2 /text2 /api/comments 给「段评测试」；/feed /art 给「订阅测试」；
 # /search3 /book3 /book4 /text4 /captcha 给「边界测试」：搜 f 开头的词直接断开，搜 n 开头的都没有结果；/book3 的目录第二次才有；
 # /<名字>.json 是要导入的测试源
-import http.server, json, sys, urllib.parse
+import http.server, json, sys, time, urllib.parse
 from datetime import datetime
 HTML='<!doctype html><meta name=viewport content="width=device-width"><title>%s</title><body>%s'
 class H(http.server.BaseHTTPRequestHandler):
