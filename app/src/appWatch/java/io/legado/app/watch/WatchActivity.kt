@@ -50,7 +50,8 @@ class WatchActivity : AppCompatActivity() {
                 snapshotFlow { overlays.isEmpty }.first { it }
                 if (WatchPrefs.updateSeen(this@WatchActivity) < release.versionCode) {
                     WatchPrefs.setUpdateSeen(this@WatchActivity, release.versionCode)
-                    val notes = release.notes.take(80).ifBlank { "可以以后在「设置 → 检查更新」里装" }
+                    // 再长就把按钮挤出屏幕了，完整的在更新页里看
+                    val notes = release.notes.let { if (it.length > 40) it.take(40) + "…" else it }.ifBlank { "可以以后在「设置 → 检查更新」里装" }
                     overlays.confirm("腕上阅读有新版 ${release.versionName}\n$notes", "去更新") { overlays.push { UpdateScreen() } }
                 }
             }
